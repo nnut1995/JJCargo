@@ -241,6 +241,7 @@ export async function runFlow(call: Call, log = (_: string) => {}) {
   const ordBox = bill3.packings.find((x: any) => x.id === pk3.created[0].id);
   assert.equal(ordBox.order_nos, 'TB-BILL3');
   assert.equal(ordBox.goods_value, 30);
+  assert.deepEqual(ordBox.goods.map((l: any) => [l.order_no, l.product_id, l.unit_price, l.quantity, l.value]), [['TB-BILL3', 'X-3', 10, 3, 30]]);
   assert.equal(bill3.packings.find((x: any) => x.id === plain.created[0].id).goods_value, null);
   assert.equal(bill3.goods_value, 30);
   // the sack is never billed: summary boxes / kg / charges count parcels only (sack weighed 40 kg here)

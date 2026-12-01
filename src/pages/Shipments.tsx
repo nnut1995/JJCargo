@@ -239,7 +239,7 @@ export function ShippingBill({ d, hidePrice = false }: { d: any; hidePrice?: boo
   const { lookups } = useApp();
   const addr = d.addresses?.[0];
   const cur = d.currency === 'CNY' ? '¥' : '฿';
-  // boxes packed from orders show the order no. and the goods value in that box (order unit price × packed qty, yuan)
+  // boxes packed from orders list each order line: order no., product code, unit price, qty, value (order unit price × packed qty, yuan)
   const fromOrders = d.packings.some((p: any) => p.order_nos);
   return (
     <div className="doc">
@@ -249,10 +249,18 @@ export function ShippingBill({ d, hidePrice = false }: { d: any; hidePrice?: boo
         <div style={{ textAlign: 'right' }}><b>{d.customer?.code}</b> {d.customer?.firstname} {d.customer?.lastname}<br />{d.customer?.phone}<br />{addr ? `${addr.address} ${addr.province || ''} ${addr.postcode || ''}` : ''}</div>
       </div>
       <table>
-        <thead><tr><th>CTN</th><th>{t('Box', 'เลขกระสอบ', '包号')}</th>{fromOrders && <><th>{t('Order no.', 'เลขออเดอร์', '订单号')}</th><th>{t('Goods value', 'มูลค่าสินค้า', '货值')} ¥</th></>}<th>kg</th><th>cm</th><th>m³</th>{!hidePrice && <><th>{t('Basis', 'คิดตาม', '计算')}</th><th>{t('Rate', 'เรท', '单价')}</th><th>{t('Price', 'ราคา', '价格')}</th></>}</tr></thead>
+        <thead><tr><th>CTN</th><th>{t('Box', 'เลขกระสอบ', '包号')}</th>{fromOrders && <><th>{t('Order no.', 'เลขออเดอร์', '订单号')}</th><th>{t('Product code', 'รหัสสินค้า', '商品编号')}</th><th>{t('Unit price', 'ราคาต่อหน่วย', '单价')} ¥</th><th>{t('Qty', 'จำนวน', '数量')}</th><th>{t('Goods value', 'มูลค่าสินค้า', '货值')} ¥</th></>}<th>kg</th><th>cm</th><th>m³</th>{!hidePrice && <><th>{t('Basis', 'คิดตาม', '计算')}</th><th>{t('Rate', 'เรท', '单价')}</th><th>{t('Price', 'ราคา', '价格')}</th></>}</tr></thead>
         <tbody>
-          {d.packings.map((p: any) => <tr key={p.id}><td>{p.ctn}/{p.no}</td><td>{p.packing_code}</td>{fromOrders && <><td>{p.order_nos || ''}</td><td>{p.goods_value != null ? money(p.goods_value) : ''}</td></>}<td>{p.weight}</td><td>{p.cubic1}×{p.cubic2}×{p.cubic3}</td><td>{p.cbm.toFixed(4)}</td>{!hidePrice && <><td>{p.basis}</td><td>{money(p.rate)}</td><td>{money(p.price)}</td></>}</tr>)}
-          {d.others.map((o: any) => <tr key={`o${o.id}`}><td colSpan={(hidePrice ? 4 : 7) + (fromOrders ? 2 : 0)}>{o.detail}</td><td>{money(o.amount)}</td></tr>)}
+          {d.packings.map((p: any) => {
+            // a box with several order lines takes one row per line; the box's own cells span them
+            const lines: any[] = fromOrders && p.goods?.length ? p.goods : [null];
+            const span = lines.length > 1 ? lines.length : undefined;
+            const goodsCells = (l: any) => fromOrders && <><td>{l?.order_no || ''}</td><td>{l?.product_id || ''}</td><td>{l ? money(l.unit_price) : ''}</td><td>{l?.quantity ?? ''}</td><td>{l ? money(l.value) : ''}</td></>;
+            return lines.map((l, i) => i === 0
+              ? <tr key={p.id}><td rowSpan={span}>{p.ctn}/{p.no}</td><td rowSpan={span}>{p.packing_code}</td>{goodsCells(l)}<td rowSpan={span}>{p.weight}</td><td rowSpan={span}>{p.cubic1}×{p.cubic2}×{p.cubic3}</td><td rowSpan={span}>{p.cbm.toFixed(4)}</td>{!hidePrice && <><td rowSpan={span}>{p.basis}</td><td rowSpan={span}>{money(p.rate)}</td><td rowSpan={span}>{money(p.price)}</td></>}</tr>
+              : <tr key={`${p.id}-${i}`}>{goodsCells(l)}</tr>);
+          })}
+          {d.others.map((o: any) => <tr key={`o${o.id}`}><td colSpan={(hidePrice ? 4 : 7) + (fromOrders ? 5 : 0)}>{o.detail}</td><td>{money(o.amount)}</td></tr>)}
         </tbody>
       </table>
       <div className="total-line">{fromOrders && <span>{t('Goods value', 'มูลค่าสินค้า', '货值')} ¥{money(d.goods_value || 0)}</span>}<span>{t('Shipping', 'ค่าขนส่ง', '运费')} {cur}{money(d.shipping)}</span><span>{t('Other', 'อื่นๆ', '其他')} {cur}{money(d.other)}</span><span>{t('Total', 'รวม', '总价')} {cur}{money(d.total)}</span></div>
@@ -324,6 +332,7 @@ export function ShipmentSummary() {
               <Table rows={d.packings} selectable={posted ? undefined : () => true} selected={boxSel} onSelect={setBoxSel} onRow={(r) => !posted && setRateEdit({ id: r.id, rate_type: r.rate_type || '', rate: r.rate_type ? r.rate : '', weight: r.weight, cubic1: r.cubic1, cubic2: r.cubic2, cubic3: r.cubic3 })} columns={[
                 { key: 'packing_code', label: t('Box', 'เลขกระสอบ', '包号') },
                 { key: 'order_nos', label: t('Order no.', 'เลขออเดอร์', '订单号'), render: (r) => <span className="clip">{r.order_nos || ''}</span> },
+                { key: 'products', label: t('Product code', 'รหัสสินค้า', '商品编号'), render: (r) => <span className="clip">{(r.goods || []).map((l: any) => `${l.product_id || '-'} ×${l.quantity} @¥${money(l.unit_price)}`).join(', ')}</span> },
                 { key: 'goods_value', label: `${t('Goods value', 'มูลค่าสินค้า', '货值')} ¥`, money: true, sum: true },
                 { key: 'weight', label: 'kg', align: 'right' },
                 { key: 'cbm', label: 'm³', render: (r) => r.cbm.toFixed(4), align: 'right' },
