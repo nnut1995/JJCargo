@@ -276,6 +276,12 @@ export function ShippingBill({ d, hidePrice = false }: { d: any; hidePrice?: boo
       </table>
       {/* hide prices also hides the shipping / other / total line (goods value stays) */}
       {(fromOrders || !hidePrice) && <div className="total-line">{fromOrders && <span>{t('Goods value', 'มูลค่าสินค้า', '货值')} ¥{money(d.goods_value || 0)}</span>}{!hidePrice && <><span>{t('Shipping', 'ค่าขนส่ง', '运费')} {cur}{money(d.shipping)}</span><span>{t('Other', 'อื่นๆ', '其他')} {cur}{money(d.other)}</span><span>{t('Total', 'รวม', '总价')} {cur}{money(d.total)}</span></>}</div>}
+      {/* blank fill-in lines for the printout */}
+      <div className="rcpt-sign" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+        <div><i />{t('Send date', 'วันที่ส่ง', '发货日期')}</div>
+        <div><i />{t('Sender', 'คนส่ง', '发货人')}</div>
+        <div><i />{t('Receiver', 'คนรับ', '收货人')}</div>
+      </div>
     </div>
   );
 }
