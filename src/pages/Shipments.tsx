@@ -249,7 +249,7 @@ export function ShippingBill({ d, hidePrice = false }: { d: any; hidePrice?: boo
       <div className="doc-head">
         <div><h2>{lookups.settings.print_text} · {t('Shipping bill', 'ใบแจ้งค่าขนส่ง', '运费单')}</h2>
           <div>{t('Round', 'รอบ', '发货单')}: <b>{d.shipment?.code}</b> · {d.shipment?.date}</div></div>
-        <div style={{ textAlign: 'right' }}><b>{d.customer?.code}</b> {d.customer?.firstname} {d.customer?.lastname}<br />{d.customer?.phone}<br />{addr ? `${addr.address} ${addr.province || ''} ${addr.postcode || ''}` : ''}</div>
+        <div style={{ textAlign: 'right' }}><div style={{ fontSize: '1.5rem', lineHeight: 1.25 }}><b>{d.customer?.code}</b> {d.customer?.firstname} {d.customer?.lastname}</div>{d.customer?.phone}<br />{addr ? `${addr.address} ${addr.province || ''} ${addr.postcode || ''}` : ''}</div>
       </div>
       <table>
         <thead><tr><th>CTN</th><th>{t('Box', 'เลขกระสอบ', '包号')}</th><th>{t('Order / tracking / ref', 'เลขออเดอร์ / แทรค / ref', '订单号 / 单号 / 参考号')}</th>{fromOrders && <><th>{t('Product code', 'รหัสสินค้า', '商品编号')}</th><th>{t('Unit price', 'ราคาต่อหน่วย', '单价')} ¥</th><th>{t('Qty', 'จำนวน', '数量')}</th><th>{t('Goods value', 'มูลค่าสินค้า', '货值')} ¥</th></>}<th>kg</th><th>m³</th>{!hidePrice && <><th>{t('Basis', 'คิดตาม', '计算')}</th><th>{t('Rate', 'เรท', '单价')}</th><th>{t('Price', 'ราคา', '价格')}</th></>}</tr></thead>
