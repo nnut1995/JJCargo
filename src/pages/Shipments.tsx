@@ -234,6 +234,9 @@ function HidePriceToggle({ hide, onChange }: { hide: boolean; onChange: (v: bool
   return <label className="row no-print" style={{ marginBottom: 12 }}><input type="checkbox" checked={hide} onChange={(e) => onChange(e.target.checked)} /> {t('Hide prices (basis, rate, price, totals)', 'ซ่อนราคา (คิดตาม เรท ราคา ยอดรวม)', '隐藏价格 (计算、单价、价格、合计)')}</label>;
 }
 
+// same reference rule as the packing / weigh-later screens: order no(s). → tracking no. → ref id
+const boxRef = (p: any) => p.order_nos || p.tracking_no || p.reference_id || '';
+
 export function ShippingBill({ d, hidePrice = false }: { d: any; hidePrice?: boolean }) {
   const t = useT();
   const { lookups } = useApp();
@@ -249,24 +252,24 @@ export function ShippingBill({ d, hidePrice = false }: { d: any; hidePrice?: boo
         <div style={{ textAlign: 'right' }}><b>{d.customer?.code}</b> {d.customer?.firstname} {d.customer?.lastname}<br />{d.customer?.phone}<br />{addr ? `${addr.address} ${addr.province || ''} ${addr.postcode || ''}` : ''}</div>
       </div>
       <table>
-        <thead><tr><th>CTN</th><th>{t('Box', 'เลขกระสอบ', '包号')}</th>{fromOrders && <><th>{t('Order no.', 'เลขออเดอร์', '订单号')}</th><th>{t('Product code', 'รหัสสินค้า', '商品编号')}</th><th>{t('Unit price', 'ราคาต่อหน่วย', '单价')} ¥</th><th>{t('Qty', 'จำนวน', '数量')}</th><th>{t('Goods value', 'มูลค่าสินค้า', '货值')} ¥</th></>}<th>kg</th><th>cm</th><th>m³</th>{!hidePrice && <><th>{t('Basis', 'คิดตาม', '计算')}</th><th>{t('Rate', 'เรท', '单价')}</th><th>{t('Price', 'ราคา', '价格')}</th></>}</tr></thead>
+        <thead><tr><th>CTN</th><th>{t('Box', 'เลขกระสอบ', '包号')}</th><th>{t('Order / tracking / ref', 'เลขออเดอร์ / แทรค / ref', '订单号 / 单号 / 参考号')}</th>{fromOrders && <><th>{t('Product code', 'รหัสสินค้า', '商品编号')}</th><th>{t('Unit price', 'ราคาต่อหน่วย', '单价')} ¥</th><th>{t('Qty', 'จำนวน', '数量')}</th><th>{t('Goods value', 'มูลค่าสินค้า', '货值')} ¥</th></>}<th>kg</th><th>m³</th>{!hidePrice && <><th>{t('Basis', 'คิดตาม', '计算')}</th><th>{t('Rate', 'เรท', '单价')}</th><th>{t('Price', 'ราคา', '价格')}</th></>}</tr></thead>
         <tbody>
           {d.packings.map((p: any) => {
             // a box with several order lines takes one row per line; the box's own cells span them
             const lines: any[] = fromOrders && p.goods?.length ? p.goods : [null];
             const span = lines.length > 1 ? lines.length : undefined;
-            const goodsCells = (l: any) => fromOrders && <><td>{l?.order_no || ''}</td><td>{l?.product_id || ''}</td><td>{l ? money(l.unit_price) : ''}</td><td>{l?.quantity ?? ''}</td><td>{l ? money(l.value) : ''}</td></>;
+            const goodsCells = (l: any) => fromOrders && <><td>{l?.product_id || ''}</td><td>{l ? money(l.unit_price) : ''}</td><td>{l?.quantity ?? ''}</td><td>{l ? money(l.value) : ''}</td></>;
             return lines.map((l, i) => i === 0
-              ? <tr key={p.id}><td rowSpan={span}>{p.ctn}/{p.no}</td><td rowSpan={span}>{p.packing_code}</td>{goodsCells(l)}<td rowSpan={span}>{p.weight}</td><td rowSpan={span}>{p.cubic1}×{p.cubic2}×{p.cubic3}</td><td rowSpan={span}>{p.cbm.toFixed(4)}</td>{!hidePrice && <><td rowSpan={span}>{p.basis}</td><td rowSpan={span}>{money(p.rate)}</td><td rowSpan={span}>{money(p.price)}</td></>}</tr>
+              ? <tr key={p.id}><td rowSpan={span}>{p.ctn}/{p.no}</td><td rowSpan={span}>{p.packing_code}</td><td rowSpan={span}>{boxRef(p)}</td>{goodsCells(l)}<td rowSpan={span}>{p.weight}</td><td rowSpan={span}>{p.cbm.toFixed(4)}</td>{!hidePrice && <><td rowSpan={span}>{p.basis}</td><td rowSpan={span}>{money(p.rate)}</td><td rowSpan={span}>{money(p.price)}</td></>}</tr>
               : <tr key={`${p.id}-${i}`}>{goodsCells(l)}</tr>);
           })}
-          {d.others.map((o: any) => <tr key={`o${o.id}`}><td colSpan={(hidePrice ? 5 : 7) + (fromOrders ? 5 : 0)}>{o.detail}</td>{!hidePrice && <td>{money(o.amount)}</td>}</tr>)}
+          {d.others.map((o: any) => <tr key={`o${o.id}`}><td colSpan={(hidePrice ? 5 : 7) + (fromOrders ? 4 : 0)}>{o.detail}</td>{!hidePrice && <td>{money(o.amount)}</td>}</tr>)}
         </tbody>
         {/* sum-up line: only columns that add up (qty, goods value, kg, m³, price) */}
         <tfoot><tr>
-          <td colSpan={2}><b>{t('Total', 'รวม', '合计')} {d.packings.length} {t('boxes', 'กล่อง', '包')}</b></td>
-          {fromOrders && <><td colSpan={3}></td><td><b>{d.packings.reduce((n: number, p: any) => n + (p.goods || []).reduce((m: number, l: any) => m + (l.quantity || 0), 0), 0)}</b></td><td><b>{money(d.goods_value || 0)}</b></td></>}
-          <td><b>{money(d.packings.reduce((n: number, p: any) => n + (p.weight || 0), 0))}</b></td><td></td>
+          <td colSpan={3}><b>{t('Total', 'รวม', '合计')} {d.packings.length} {t('boxes', 'กล่อง', '包')}</b></td>
+          {fromOrders && <><td colSpan={2}></td><td><b>{d.packings.reduce((n: number, p: any) => n + (p.goods || []).reduce((m: number, l: any) => m + (l.quantity || 0), 0), 0)}</b></td><td><b>{money(d.goods_value || 0)}</b></td></>}
+          <td><b>{money(d.packings.reduce((n: number, p: any) => n + (p.weight || 0), 0))}</b></td>
           <td><b>{d.packings.reduce((n: number, p: any) => n + (p.cbm || 0), 0).toFixed(4)}</b></td>
           {!hidePrice && <><td colSpan={2}></td><td><b>{money(d.total)}</b></td></>}
         </tr></tfoot>
