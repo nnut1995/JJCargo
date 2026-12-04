@@ -231,7 +231,7 @@ function useHidePrice() {
 }
 function HidePriceToggle({ hide, onChange }: { hide: boolean; onChange: (v: boolean) => void }) {
   const t = useT();
-  return <label className="row no-print" style={{ marginBottom: 12 }}><input type="checkbox" checked={hide} onChange={(e) => onChange(e.target.checked)} /> {t('Hide prices (basis, rate, price)', 'ซ่อนราคา (คิดตาม เรท ราคา)', '隐藏价格 (计算、单价、价格)')}</label>;
+  return <label className="row no-print" style={{ marginBottom: 12 }}><input type="checkbox" checked={hide} onChange={(e) => onChange(e.target.checked)} /> {t('Hide prices (basis, rate, price, totals)', 'ซ่อนราคา (คิดตาม เรท ราคา ยอดรวม)', '隐藏价格 (计算、单价、价格、合计)')}</label>;
 }
 
 export function ShippingBill({ d, hidePrice = false }: { d: any; hidePrice?: boolean }) {
@@ -260,10 +260,11 @@ export function ShippingBill({ d, hidePrice = false }: { d: any; hidePrice?: boo
               ? <tr key={p.id}><td rowSpan={span}>{p.ctn}/{p.no}</td><td rowSpan={span}>{p.packing_code}</td>{goodsCells(l)}<td rowSpan={span}>{p.weight}</td><td rowSpan={span}>{p.cubic1}×{p.cubic2}×{p.cubic3}</td><td rowSpan={span}>{p.cbm.toFixed(4)}</td>{!hidePrice && <><td rowSpan={span}>{p.basis}</td><td rowSpan={span}>{money(p.rate)}</td><td rowSpan={span}>{money(p.price)}</td></>}</tr>
               : <tr key={`${p.id}-${i}`}>{goodsCells(l)}</tr>);
           })}
-          {d.others.map((o: any) => <tr key={`o${o.id}`}><td colSpan={(hidePrice ? 4 : 7) + (fromOrders ? 5 : 0)}>{o.detail}</td><td>{money(o.amount)}</td></tr>)}
+          {d.others.map((o: any) => <tr key={`o${o.id}`}><td colSpan={(hidePrice ? 5 : 7) + (fromOrders ? 5 : 0)}>{o.detail}</td>{!hidePrice && <td>{money(o.amount)}</td>}</tr>)}
         </tbody>
       </table>
-      <div className="total-line">{fromOrders && <span>{t('Goods value', 'มูลค่าสินค้า', '货值')} ¥{money(d.goods_value || 0)}</span>}<span>{t('Shipping', 'ค่าขนส่ง', '运费')} {cur}{money(d.shipping)}</span><span>{t('Other', 'อื่นๆ', '其他')} {cur}{money(d.other)}</span><span>{t('Total', 'รวม', '总价')} {cur}{money(d.total)}</span></div>
+      {/* hide prices also hides the shipping / other / total line (goods value stays) */}
+      {(fromOrders || !hidePrice) && <div className="total-line">{fromOrders && <span>{t('Goods value', 'มูลค่าสินค้า', '货值')} ¥{money(d.goods_value || 0)}</span>}{!hidePrice && <><span>{t('Shipping', 'ค่าขนส่ง', '运费')} {cur}{money(d.shipping)}</span><span>{t('Other', 'อื่นๆ', '其他')} {cur}{money(d.other)}</span><span>{t('Total', 'รวม', '总价')} {cur}{money(d.total)}</span></>}</div>}
     </div>
   );
 }
