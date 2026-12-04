@@ -262,6 +262,14 @@ export function ShippingBill({ d, hidePrice = false }: { d: any; hidePrice?: boo
           })}
           {d.others.map((o: any) => <tr key={`o${o.id}`}><td colSpan={(hidePrice ? 5 : 7) + (fromOrders ? 5 : 0)}>{o.detail}</td>{!hidePrice && <td>{money(o.amount)}</td>}</tr>)}
         </tbody>
+        {/* sum-up line: only columns that add up (qty, goods value, kg, m³, price) */}
+        <tfoot><tr>
+          <td colSpan={2}><b>{t('Total', 'รวม', '合计')} {d.packings.length} {t('boxes', 'กล่อง', '包')}</b></td>
+          {fromOrders && <><td colSpan={3}></td><td><b>{d.packings.reduce((n: number, p: any) => n + (p.goods || []).reduce((m: number, l: any) => m + (l.quantity || 0), 0), 0)}</b></td><td><b>{money(d.goods_value || 0)}</b></td></>}
+          <td><b>{money(d.packings.reduce((n: number, p: any) => n + (p.weight || 0), 0))}</b></td><td></td>
+          <td><b>{d.packings.reduce((n: number, p: any) => n + (p.cbm || 0), 0).toFixed(4)}</b></td>
+          {!hidePrice && <><td colSpan={2}></td><td><b>{money(d.total)}</b></td></>}
+        </tr></tfoot>
       </table>
       {/* hide prices also hides the shipping / other / total line (goods value stays) */}
       {(fromOrders || !hidePrice) && <div className="total-line">{fromOrders && <span>{t('Goods value', 'มูลค่าสินค้า', '货值')} ¥{money(d.goods_value || 0)}</span>}{!hidePrice && <><span>{t('Shipping', 'ค่าขนส่ง', '运费')} {cur}{money(d.shipping)}</span><span>{t('Other', 'อื่นๆ', '其他')} {cur}{money(d.other)}</span><span>{t('Total', 'รวม', '总价')} {cur}{money(d.total)}</span></>}</div>}
