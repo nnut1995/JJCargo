@@ -247,7 +247,7 @@ export function ShippingBill({ d, hidePrice = false }: { d: any; hidePrice?: boo
   return (
     <div className="doc">
       <div className="doc-head">
-        <div><h2>{lookups.settings.print_text} · {t('Shipping bill', 'ใบแจ้งค่าขนส่ง', '运费单')}</h2>
+        <div><h2>{lookups.settings.print_text} · {t('Delivery note', 'ใบส่งของ', '送货单')}</h2>
           <div>{t('Round', 'รอบ', '发货单')}: <b>{d.shipment?.code}</b> · {d.shipment?.date}</div></div>
         <div style={{ textAlign: 'right' }}><div style={{ fontSize: '1.5rem', lineHeight: 1.25 }}><b>{d.customer?.code}</b> {d.customer?.firstname} {d.customer?.lastname}</div>{d.customer?.phone}<br />{addr ? `${addr.address} ${addr.province || ''} ${addr.postcode || ''}` : ''}</div>
       </div>
@@ -422,7 +422,7 @@ export function ShipmentSummary() {
             : t('Prices are recalculated right away.', 'ราคาจะคำนวณใหม่ทันที', '价格立即重新计算')}</p>
         </Modal>
       )}
-      <PrintModal open={print && !!d} onClose={() => setPrint(false)} title={t('Shipping bill', 'ใบแจ้งค่าขนส่ง', '运费单')}>{d && <><HidePriceToggle hide={hidePrice} onChange={setHidePrice} /><ShippingBill d={d} hidePrice={hidePrice} /></>}</PrintModal>
+      <PrintModal open={print && !!d} onClose={() => setPrint(false)} title={t('Delivery note', 'ใบส่งของ', '送货单')}>{d && <><HidePriceToggle hide={hidePrice} onChange={setHidePrice} /><ShippingBill d={d} hidePrice={hidePrice} /></>}</PrintModal>
     </Page>
   );
 }
@@ -458,7 +458,7 @@ export function ShippingCharges() {
         { key: 'total', label: t('Total', 'รวม', '总价'), money: true, sum: true }, { key: 'currency', label: '' },
         { key: 'st', label: t('Status', 'สถานะ', '状态'), render: (r) => r.pending ? <Badge>{t('Not posted', 'ยังไม่สรุป', '未汇总')}</Badge> : r.paid ? <Badge tone="good">{t('Paid', 'จ่ายแล้ว', '已付')}</Badge> : <Badge tone="warn">{t('Unpaid', 'ยังไม่จ่าย', '未付')}</Badge> },
       ]} />
-      <PrintModal open={!!print} onClose={() => setPrint(null)} title={t('Shipping bill', 'ใบแจ้งค่าขนส่ง', '运费单')}>{print && <><HidePriceToggle hide={hidePrice} onChange={setHidePrice} /><ShippingBill d={print} hidePrice={hidePrice} /></>}</PrintModal>
+      <PrintModal open={!!print} onClose={() => setPrint(null)} title={t('Delivery note', 'ใบส่งของ', '送货单')}>{print && <><HidePriceToggle hide={hidePrice} onChange={setHidePrice} /><ShippingBill d={print} hidePrice={hidePrice} /></>}</PrintModal>
     </Page>
   );
 }
