@@ -231,29 +231,57 @@ function useHidePrice() {
 }
 function HidePriceToggle({ hide, onChange }: { hide: boolean; onChange: (v: boolean) => void }) {
   const t = useT();
-  return <label className="row no-print" style={{ marginBottom: 12 }}><input type="checkbox" checked={hide} onChange={(e) => onChange(e.target.checked)} /> {t('Hide prices (basis, rate, price)', 'ซ่อนราคา (คิดตาม เรท ราคา)', '隐藏价格 (计算、单价、价格)')}</label>;
+  return <label className="row no-print" style={{ marginBottom: 12 }}><input type="checkbox" checked={hide} onChange={(e) => onChange(e.target.checked)} /> {t('Hide prices (basis, rate, price, totals)', 'ซ่อนราคา (คิดตาม เรท ราคา ยอดรวม)', '隐藏价格 (计算、单价、价格、合计)')}</label>;
 }
+
+// same reference rule as the packing / weigh-later screens: order no(s). → tracking no. → ref id
+const boxRef = (p: any) => p.order_nos || p.tracking_no || p.reference_id || '';
 
 export function ShippingBill({ d, hidePrice = false }: { d: any; hidePrice?: boolean }) {
   const t = useT();
   const { lookups } = useApp();
   const addr = d.addresses?.[0];
   const cur = d.currency === 'CNY' ? '¥' : '฿';
+  // boxes packed from orders list each order line: order no., product code, unit price, qty, value (order unit price × packed qty, yuan)
+  const fromOrders = d.packings.some((p: any) => p.order_nos);
   return (
     <div className="doc">
       <div className="doc-head">
-        <div><h2>{lookups.settings.print_text} · {t('Shipping bill', 'ใบแจ้งค่าขนส่ง', '运费单')}</h2>
+        <div><h2>{lookups.settings.print_text} · {t('Delivery note', 'ใบส่งของ', '送货单')}</h2>
           <div>{t('Round', 'รอบ', '发货单')}: <b>{d.shipment?.code}</b> · {d.shipment?.date}</div></div>
-        <div style={{ textAlign: 'right' }}><b>{d.customer?.code}</b> {d.customer?.firstname} {d.customer?.lastname}<br />{d.customer?.phone}<br />{addr ? `${addr.address} ${addr.province || ''} ${addr.postcode || ''}` : ''}</div>
+        <div style={{ textAlign: 'right' }}><div style={{ fontSize: '1.5rem', lineHeight: 1.25 }}><b>{d.customer?.code}</b></div>{d.customer?.phone}<br />{addr ? `${addr.address} ${addr.province || ''} ${addr.postcode || ''}` : ''}</div>
       </div>
       <table>
-        <thead><tr><th>CTN</th><th>{t('Box', 'เลขกระสอบ', '包号')}</th><th>kg</th><th>cm</th><th>m³</th>{!hidePrice && <><th>{t('Basis', 'คิดตาม', '计算')}</th><th>{t('Rate', 'เรท', '单价')}</th><th>{t('Price', 'ราคา', '价格')}</th></>}</tr></thead>
+        <thead><tr><th>CTN</th><th>{t('Box', 'เลขกระสอบ', '包号')}</th><th>{t('Order / tracking / ref', 'เลขออเดอร์ / แทรค / ref', '订单号 / 单号 / 参考号')}</th>{fromOrders && <><th>{t('Product code', 'รหัสสินค้า', '商品编号')}</th><th>{t('Unit price', 'ราคาต่อหน่วย', '单价')} ¥</th><th>{t('Qty', 'จำนวน', '数量')}</th><th>{t('Goods value', 'มูลค่าสินค้า', '货值')} ¥</th></>}<th>kg</th><th>m³</th>{!hidePrice && <><th>{t('Basis', 'คิดตาม', '计算')}</th><th>{t('Rate', 'เรท', '单价')}</th><th>{t('Price', 'ราคา', '价格')}</th></>}</tr></thead>
         <tbody>
-          {d.packings.map((p: any) => <tr key={p.id}><td>{p.ctn}/{p.no}</td><td>{p.packing_code}</td><td>{p.weight}</td><td>{p.cubic1}×{p.cubic2}×{p.cubic3}</td><td>{p.cbm.toFixed(4)}</td>{!hidePrice && <><td>{p.basis}</td><td>{money(p.rate)}</td><td>{money(p.price)}</td></>}</tr>)}
-          {d.others.map((o: any) => <tr key={`o${o.id}`}><td colSpan={hidePrice ? 4 : 7}>{o.detail}</td><td>{money(o.amount)}</td></tr>)}
+          {d.packings.map((p: any) => {
+            // a box with several order lines takes one row per line; the box's own cells span them
+            const lines: any[] = fromOrders && p.goods?.length ? p.goods : [null];
+            const span = lines.length > 1 ? lines.length : undefined;
+            const goodsCells = (l: any) => fromOrders && <><td>{l?.product_id || ''}</td><td>{l ? money(l.unit_price) : ''}</td><td>{l?.quantity ?? ''}</td><td>{l ? money(l.value) : ''}</td></>;
+            return lines.map((l, i) => i === 0
+              ? <tr key={p.id}><td rowSpan={span}>{p.ctn}/{p.no}</td><td rowSpan={span}>{p.packing_code}</td><td rowSpan={span}>{boxRef(p)}</td>{goodsCells(l)}<td rowSpan={span}>{p.weight}</td><td rowSpan={span}>{p.cbm.toFixed(4)}</td>{!hidePrice && <><td rowSpan={span}>{p.basis}</td><td rowSpan={span}>{money(p.rate)}</td><td rowSpan={span}>{money(p.price)}</td></>}</tr>
+              : <tr key={`${p.id}-${i}`}>{goodsCells(l)}</tr>);
+          })}
+          {d.others.map((o: any) => <tr key={`o${o.id}`}><td colSpan={(hidePrice ? 5 : 7) + (fromOrders ? 4 : 0)}>{o.detail}</td>{!hidePrice && <td>{money(o.amount)}</td>}</tr>)}
         </tbody>
+        {/* sum-up line: only columns that add up (qty, goods value, kg, m³, price) */}
+        <tfoot><tr>
+          <td colSpan={3}><b>{t('Total', 'รวม', '合计')} {d.packings.length} {t('boxes', 'กล่อง', '包')}</b></td>
+          {fromOrders && <><td colSpan={2}></td><td><b>{d.packings.reduce((n: number, p: any) => n + (p.goods || []).reduce((m: number, l: any) => m + (l.quantity || 0), 0), 0)}</b></td><td><b>{money(d.goods_value || 0)}</b></td></>}
+          <td><b>{money(d.packings.reduce((n: number, p: any) => n + (p.weight || 0), 0))}</b></td>
+          <td><b>{d.packings.reduce((n: number, p: any) => n + (p.cbm || 0), 0).toFixed(4)}</b></td>
+          {!hidePrice && <><td colSpan={2}></td><td><b>{money(d.total)}</b></td></>}
+        </tr></tfoot>
       </table>
-      <div className="total-line"><span>{t('Shipping', 'ค่าขนส่ง', '运费')} {cur}{money(d.shipping)}</span><span>{t('Other', 'อื่นๆ', '其他')} {cur}{money(d.other)}</span><span>{t('Total', 'รวม', '总价')} {cur}{money(d.total)}</span></div>
+      {/* hide prices also hides the shipping / other / total line (goods value stays) */}
+      {(fromOrders || !hidePrice) && <div className="total-line">{fromOrders && <span>{t('Goods value', 'มูลค่าสินค้า', '货值')} ¥{money(d.goods_value || 0)}</span>}{!hidePrice && <><span>{t('Shipping', 'ค่าขนส่ง', '运费')} {cur}{money(d.shipping)}</span><span>{t('Other', 'อื่นๆ', '其他')} {cur}{money(d.other)}</span><span>{t('Total', 'รวม', '总价')} {cur}{money(d.total)}</span></>}</div>}
+      {/* blank fill-in lines for the printout */}
+      <div className="rcpt-sign" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+        <div><i />{t('Send date', 'วันที่ส่ง', '发货日期')}</div>
+        <div><i />{t('Sender', 'ผู้ส่ง', '发货人')}</div>
+        <div><i />{t('Receiver', 'ผู้รับ', '收货人')}</div>
+      </div>
     </div>
   );
 }
@@ -321,6 +349,9 @@ export function ShipmentSummary() {
               <p className="muted">{t('Rule', 'คิดตาม', '计算')}: {d.rates.calc_type} · kg {money(d.currency === 'CNY' ? d.rates.kilo_yuan : d.rates.kilo)} · m³ {money(d.currency === 'CNY' ? d.rates.cubic_yuan : d.rates.cubic)}</p>
               <Table rows={d.packings} selectable={posted ? undefined : () => true} selected={boxSel} onSelect={setBoxSel} onRow={(r) => !posted && setRateEdit({ id: r.id, rate_type: r.rate_type || '', rate: r.rate_type ? r.rate : '', weight: r.weight, cubic1: r.cubic1, cubic2: r.cubic2, cubic3: r.cubic3 })} columns={[
                 { key: 'packing_code', label: t('Box', 'เลขกระสอบ', '包号') },
+                { key: 'order_nos', label: t('Order no.', 'เลขออเดอร์', '订单号'), render: (r) => <span className="clip">{r.order_nos || ''}</span> },
+                { key: 'products', label: t('Product code', 'รหัสสินค้า', '商品编号'), render: (r) => <span className="clip">{(r.goods || []).map((l: any) => `${l.product_id || '-'} ×${l.quantity} @¥${money(l.unit_price)}`).join(', ')}</span> },
+                { key: 'goods_value', label: `${t('Goods value', 'มูลค่าสินค้า', '货值')} ¥`, money: true, sum: true },
                 { key: 'weight', label: 'kg', align: 'right' },
                 { key: 'cbm', label: 'm³', render: (r) => r.cbm.toFixed(4), align: 'right' },
                 { key: 'basis', label: t('Basis', 'คิดตาม', '计算'), render: (r) => <>{r.basis}{r.rate_type ? <Pencil size={12} aria-label="custom rate" style={{ marginLeft: 4 }} /> : ''}</> },
@@ -339,7 +370,7 @@ export function ShipmentSummary() {
                   <button onClick={async () => { if (await run(() => api('/r/shipment_other_amounts', { body: { ...other, shipment_id: sid, customer_id: cid } }))) { setOther({ detail: '', amount: '' }); reloadAll(); } }}><Plus size={16} aria-hidden /> {t('Add', 'เพิ่ม', '加')}</button>
                 </div>
               )}
-              <div className="total-line"><span>{t('Shipping', 'ค่าขนส่ง', '运费')} {money(d.shipping)}</span><span>{t('Other', 'อื่นๆ', '其他')} {money(d.other)}</span><span>{t('Total', 'รวม', '总价')} {money(d.total)} {d.currency}</span></div>
+              <div className="total-line">{d.packings.some((p: any) => p.order_nos) && <span>{t('Goods value', 'มูลค่าสินค้า', '货值')} ¥{money(d.goods_value || 0)}</span>}<span>{t('Shipping', 'ค่าขนส่ง', '运费')} {money(d.shipping)}</span><span>{t('Other', 'อื่นๆ', '其他')} {money(d.other)}</span><span>{t('Total', 'รวม', '总价')} {money(d.total)} {d.currency}</span></div>
             </Card>
           )}
         </div>
@@ -391,7 +422,7 @@ export function ShipmentSummary() {
             : t('Prices are recalculated right away.', 'ราคาจะคำนวณใหม่ทันที', '价格立即重新计算')}</p>
         </Modal>
       )}
-      <PrintModal open={print && !!d} onClose={() => setPrint(false)} title={t('Shipping bill', 'ใบแจ้งค่าขนส่ง', '运费单')}>{d && <><HidePriceToggle hide={hidePrice} onChange={setHidePrice} /><ShippingBill d={d} hidePrice={hidePrice} /></>}</PrintModal>
+      <PrintModal open={print && !!d} onClose={() => setPrint(false)} title={t('Delivery note', 'ใบส่งของ', '送货单')}>{d && <><HidePriceToggle hide={hidePrice} onChange={setHidePrice} /><ShippingBill d={d} hidePrice={hidePrice} /></>}</PrintModal>
     </Page>
   );
 }
@@ -427,7 +458,7 @@ export function ShippingCharges() {
         { key: 'total', label: t('Total', 'รวม', '总价'), money: true, sum: true }, { key: 'currency', label: '' },
         { key: 'st', label: t('Status', 'สถานะ', '状态'), render: (r) => r.pending ? <Badge>{t('Not posted', 'ยังไม่สรุป', '未汇总')}</Badge> : r.paid ? <Badge tone="good">{t('Paid', 'จ่ายแล้ว', '已付')}</Badge> : <Badge tone="warn">{t('Unpaid', 'ยังไม่จ่าย', '未付')}</Badge> },
       ]} />
-      <PrintModal open={!!print} onClose={() => setPrint(null)} title={t('Shipping bill', 'ใบแจ้งค่าขนส่ง', '运费单')}>{print && <><HidePriceToggle hide={hidePrice} onChange={setHidePrice} /><ShippingBill d={print} hidePrice={hidePrice} /></>}</PrintModal>
+      <PrintModal open={!!print} onClose={() => setPrint(null)} title={t('Delivery note', 'ใบส่งของ', '送货单')}>{print && <><HidePriceToggle hide={hidePrice} onChange={setHidePrice} /><ShippingBill d={print} hidePrice={hidePrice} /></>}</PrintModal>
     </Page>
   );
 }
