@@ -136,9 +136,9 @@ export function logisticsRouter() {
     if (q.tracking) { w.push('(p.tracking_no LIKE ? OR EXISTS (SELECT 1 FROM packing_items i WHERE i.packing_id = p.id AND i.tracking_no LIKE ?))'); p.push(`%${q.tracking}%`, `%${q.tracking}%`); }
     if (q.order_id) { w.push('EXISTS (SELECT 1 FROM packing_items i JOIN order_items oi ON oi.id = i.order_item_id JOIN orders o ON o.id = oi.order_id WHERE i.packing_id = p.id AND (CAST(oi.order_id AS TEXT) = ? OR o.order_no LIKE ?))'); p.push(q.order_id, `%${q.order_id}%`); }
     if (q.ref) { // one search box: box code, tracking (box or item) or order no.
-      w.push(`(p.packing_code LIKE ? OR p.reference_id LIKE ? OR p.tracking_no LIKE ? OR EXISTS (SELECT 1 FROM packing_items i LEFT JOIN order_items oi ON oi.id = i.order_item_id LEFT JOIN orders o ON o.id = oi.order_id
+      w.push(`(p.packing_code LIKE ? OR p.reference_id LIKE ? OR p.tracking_no LIKE ? OR p.remark LIKE ? OR EXISTS (SELECT 1 FROM packing_items i LEFT JOIN order_items oi ON oi.id = i.order_item_id LEFT JOIN orders o ON o.id = oi.order_id
         WHERE i.packing_id = p.id AND (i.tracking_no LIKE ? OR o.order_no LIKE ? OR CAST(oi.order_id AS TEXT) = ?)))`);
-      const like = `%${String(q.ref).trim()}%`; p.push(like, like, like, like, like, String(q.ref).trim().replace(/^#/, ''));
+      const like = `%${String(q.ref).trim()}%`; p.push(like, like, like, like, like, like, String(q.ref).trim().replace(/^#/, ''));
     }
     if (q.transport) { if (q.transport === 'none') w.push('p.transport IS NULL'); else { w.push('p.transport = ?'); p.push(q.transport); } }
     if (q.unmeasured === '1') w.push('p.parent_id IS NULL');
@@ -370,6 +370,63 @@ export function logisticsRouter() {
     }));
     audit(req.user.username, 'import', 'packings', undefined, { count: result.length });
     res.json({ rows, created: result });
+  });
+
+  // Excel import (China warehouse packing list): the browser reads the file, shows a review and sends the boxes in chunks
+  // (one transaction per chunk). A box whose tracking no. (the warehouse PackingID) already exists is skipped, so a chunk
+  // that failed or was sent twice can simply be sent again.
+  r.post('/packing/import-check', needMenu('packing.bulk'), (req, res) => {
+    const codes = [...new Set(((req.body.tracking_nos || []) as any[]).map((x) => String(x ?? '').trim()).filter(Boolean))];
+    const existing: { tracking_no: string; packing_code: string; customer_code: string }[] = [];
+    for (let i = 0; i < codes.length; i += 500) {
+      const part = codes.slice(i, i + 500);
+      existing.push(...all<any>(`SELECT p.tracking_no, p.packing_code, c.code AS customer_code FROM packings p JOIN customers c ON c.id = p.customer_id
+        WHERE p.tracking_no IN (${part.map(() => '?').join(',')})`, part));
+    }
+    res.json({ existing });
+  });
+  r.post('/packing/import-boxes', needMenu('packing.bulk'), (req, res) => {
+    const b = req.body;
+    const boxes: any[] = Array.isArray(b.boxes) ? b.boxes : [];
+    if (!boxes.length) throw new HttpError(400, 'No boxes');
+    if (boxes.length > 200) throw new HttpError(400, 'At most 200 boxes per request');
+    const cust = get<any>('SELECT id FROM customers WHERE id = ? AND is_deleted = 0', [b.customer_id]);
+    if (!cust) throw new HttpError(400, 'กรุณาเลือกลูกค้าด้วย / 不要忘记输入顾客');
+    if (b.shipment_id && !get('SELECT 1 FROM shipments WHERE id = ?', [b.shipment_id])) throw new HttpError(400, 'Unknown shipment round');
+    const transport = transportOf(b.transport);
+    const styleIds = new Set(all<{ id: number }>('SELECT id FROM styles WHERE is_deleted = 0').map((s) => s.id));
+    const out = tx(() => {
+      // one goods receipt number for the whole file: REF-1..REF-N (N = box position in the file)
+      const ref = typeof b.ref === 'string' && /^\d{6,12}$/.test(b.ref) ? b.ref : nextReferenceId();
+      const created: { id: number; code: string; tracking_no: string | null }[] = [];
+      const skipped: string[] = [];
+      for (const x of boxes) {
+        const tracking = String(x.tracking_no ?? '').trim() || null;
+        if (tracking && get('SELECT 1 FROM packings WHERE tracking_no = ?', [tracking])) { skipped.push(tracking); continue; }
+        const nums: any = {};
+        for (const k of ['weight', 'cubic1', 'cubic2', 'cubic3']) {
+          const v = x[k] === '' || x[k] == null ? 0 : Number(x[k]);
+          if (!(v >= 0) || !Number.isFinite(v)) throw new HttpError(400, `${tracking || ''}: ${k} ไม่ถูกต้อง / invalid`);
+          nums[k] = v;
+        }
+        const styles = new Map<number, number>();
+        for (const s of x.styles || []) {
+          const id = Number(s.style_id), q = Number(s.quantity);
+          if (!styleIds.has(id) || !(q > 0)) continue; // unmapped category: the box is saved without it
+          styles.set(id, (styles.get(id) || 0) + q);
+        }
+        const seq = Number(x.seq);
+        let reference_id: string | undefined = Number.isInteger(seq) && seq > 0 ? `${ref}-${seq}` : undefined;
+        if (reference_id && get('SELECT 1 FROM packings WHERE reference_id = ?', [reference_id])) reference_id = undefined;
+        const c = insertPacking({ customer_id: cust.id, shipment_id: b.shipment_id || null, transport, tracking_no: tracking, ...nums,
+          remark: String(x.remark ?? '').trim() || null, reference_id,
+          styles: [...styles].map(([style_id, quantity]) => ({ style_id, quantity })) }, req.user.username);
+        created.push({ ...c, tracking_no: tracking });
+      }
+      return { ref, created, skipped };
+    });
+    audit(req.user.username, 'import', 'packings', out.created[0]?.id, { file: b.file || null, created: out.created.length, skipped: out.skipped.length });
+    res.json(out);
   });
 
   // ================= Shipments: load boxes on a container (OffChinaFrom)

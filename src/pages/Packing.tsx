@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
+import { ExcelFilePick, ExcelReviewModal, warehouseText, type ParsedFile } from './PackingExcel';
+import { decodeText } from '../csvRead';
 import { api, useApi, useApp, useCan, useLang, useT, pick, cbm, money } from '../lib';
 import { Page, Card, Grid, Field, Table, CustomerPick, ShipmentPick, StylePick, Badge, Modal, PrintModal, Barcode, Tabs, useAction, useAsk, useToast, Bi } from '../ui';
 import { Printer, ReceiptText, Plus, X, PackagePlus, PackageOpen, FileSpreadsheet, ArrowLeft, Combine, Ungroup } from 'lucide-react';
@@ -589,7 +591,7 @@ export function PackingList() {
       <PackPrint packings={print?.packings || null} start={print?.start} onClose={() => setPrint(null)} />
       {(dialog === 'new' && canNew) && <PackNewModal mode="order" order={sp.get('order') || ''} onClose={closeDialog} onSaved={reload} />}
       {(dialog === 'nobill' && canNobill) && <PackNewModal mode="nobill" onClose={closeDialog} onSaved={reload} />}
-      {(dialog === 'file' && canFile) && <PackingImportModal onClose={closeDialog} onSaved={reload} />}
+      {(dialog === 'file' && canFile) && <PackingImportModal onClose={closeDialog} onSaved={(ref) => { if (ref) { setCust(null); setQ((x: any) => ({ ...x, ref, sent: '' })); } else reload(); }} />}
     </Page>
   );
 }
@@ -603,32 +605,54 @@ export function PackingRedirect({ open }: { open: PackDialog }) {
 }
 
 /** BuckPackingcs — paste rows from a forwarder's file and create / update boxes in bulk. */
-function PackingImportModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function PackingImportModal({ onClose, onSaved }: { onClose: () => void; onSaved: (ref?: string | null) => void }) {
   const t = useT();
   const toast = useToast();
+  const [kind, setKind] = useState<'excel' | 'text'>('excel');
+  const [excel, setExcel] = useState<ParsedFile | null>(null);
   const [text, setText] = useState('');
   const [style, setStyle] = useState<any>(null);
   const [transport, setTransport] = useState('');
   const [rows, setRows] = useState<any[] | null>(null);
   const { run, busy } = useAction();
-  const preview = async () => { const r: any = await run(() => api('/packing/import', { body: { text } }), false); if (r) setRows(r.rows); };
+  // the warehouse packing list (PackingID / 重量 KG. header) belongs in the Excel / CSV tab: open its review instead
+  const asWarehouse = (name: string, txt: string) => {
+    const f = warehouseText(name, txt);
+    if (!f) return false;
+    if (!f.boxes.length) { toast(f.errors[0] || t('No boxes found', 'ไม่พบข้อมูลกล่อง', '没有包裹'), 'err'); return true; }
+    toast(t('Warehouse packing list: opened in the Excel / CSV import', 'ไฟล์ Packing list โกดังจีน: เปิดในหน้านำเข้า Excel / CSV ให้แล้ว', '仓库装箱单：已转到 Excel / CSV 导入'));
+    setKind('excel'); setExcel(f); setText(''); setRows(null);
+    return true;
+  };
+  const preview = async () => {
+    if (asWarehouse(t('Pasted rows', 'ข้อมูลที่วาง', '粘贴的数据'), text)) return;
+    const r: any = await run(() => api('/packing/import', { body: { text } }), false); if (r) setRows(r.rows);
+  };
   const commit = async () => {
     const r: any = await run(() => api('/packing/import', { body: { text, commit: true, style_id: style, transport } }));
     if (r) { setRows(null); setText(''); toast(`${r.created.length} ${t('boxes saved', 'กระสอบบันทึกแล้ว', '包已保存')}`); onSaved(); onClose(); }
   };
+  if (excel) return <ExcelReviewModal file={excel} onClose={onClose} onBack={() => setExcel(null)} onSaved={onSaved} />;
   return (
     <Modal open wide onClose={onClose} title={t('Pack from file', 'แพคจากไฟล์', '从文件打包')}
       footer={<>
         <button onClick={onClose}>{t('Cancel', 'ยกเลิก', '取消')}</button>
-        <button onClick={preview} disabled={!text.trim() || busy}>{t('Preview', 'ตรวจข้อมูลก่อนบันทึก', '预览')}</button>
-        <button className="primary" onClick={commit} disabled={!rows || busy}>{t('Save boxes', 'บันทึก', '保存')}</button>
+        {kind === 'text' && <>
+          <button onClick={preview} disabled={!text.trim() || busy}>{t('Preview', 'ตรวจข้อมูลก่อนบันทึก', '预览')}</button>
+          <button className="primary" onClick={commit} disabled={!rows || busy}>{t('Save boxes', 'บันทึก', '保存')}</button>
+        </>}
       </>}>
+      <Tabs value={kind} onChange={(k) => setKind(k as any)} tabs={[
+        { key: 'excel', label: t('Excel / CSV (warehouse list)', 'Excel / CSV (Packing list โกดังจีน)', 'Excel / CSV（仓库装箱单）') },
+        { key: 'text', label: t('Text rows', 'ข้อความ / CSV', '文本 / CSV') },
+      ]} />
+      {kind === 'excel' ? <ExcelFilePick onParsed={setExcel} /> : <>
       <p className="muted" style={{ marginTop: 0 }}>{t('Paste rows or load a .txt/.csv file. Two formats are understood:', 'วางข้อมูลหรือเลือกไฟล์ รองรับ 2 แบบ', '粘贴或选择文件，支持两种格式')}</p>
       <pre className="muted" style={{ whiteSpace: 'pre-wrap' }}>{'1) rowid|ctn|no|PK0001|custId|CODE|weight|width|length|height|CHtracking   (old JJCargo ShipmentN.txt)\n2) CODE,weight,width,length,height,tracking,remark   (CSV or tab separated)'}</pre>
       <Grid cols={3}>
         <Field label={t('Category for new boxes', 'ประเภทสินค้าสำหรับกระสอบใหม่', '新包的产品分类')}><StylePick value={style} onChange={setStyle} /></Field>
         <Field label={t('Transport', 'ส่งทาง รถ / เรือ', '运输方式')}><TransportPick value={transport} onChange={setTransport} /></Field>
-        <Field label={t('File', 'ไฟล์', '文件')}><input type="file" accept=".txt,.csv,.tsv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { setText(await f.text()); setRows(null); } }} /></Field>
+        <Field label={t('File', 'ไฟล์', '文件')}><input type="file" accept=".txt,.csv,.tsv" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const txt = decodeText(await f.arrayBuffer()); if (!asWarehouse(f.name, txt)) { setText(txt); setRows(null); } }} /></Field>
         <Field label={t('Rows', 'ข้อมูล', '数据')} wide><textarea rows={8} value={text} onChange={(e) => { setText(e.target.value); setRows(null); }} /></Field>
       </Grid>
       {rows && (
@@ -643,6 +667,7 @@ function PackingImportModal({ onClose, onSaved }: { onClose: () => void; onSaved
           ]} />
         </div>
       )}
+      </>}
     </Modal>
   );
 }

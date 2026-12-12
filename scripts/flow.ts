@@ -1,6 +1,10 @@
 // Walks the whole business flow through the HTTP API. Used by `npm test` (with assertions)
 // and `npm run seed` (to fill an empty database with demo data).
 import assert from 'node:assert/strict';
+import { xlsxBlob } from '../src/xlsx.js';
+import { readXlsx } from '../src/xlsxRead.js';
+import { parseWarehouseSheet, fileWords } from '../src/packingSheet.js';
+import { parseCsv, decodeText } from '../src/csvRead.js';
 
 export type Call = (path: string, opts?: { method?: string; body?: unknown; expect?: number }) => Promise<any>;
 
@@ -174,6 +178,57 @@ export async function runFlow(call: Call, log = (_: string) => {}) {
   log('bulk import (old ShipmentN.txt format)');
   const imp = await call('/packing/import', { body: { text: '-1|1|344|PKX119738|494|KOOK|17.67|35|40|55|CH60328\n-2|2|2|PKX0027|3|NOPE|1|1|1|1|', commit: true, style_id: shoes.id } });
   assert.equal(imp.created.length, 1);
+
+  log('Excel import (warehouse packing list): parse, check, save in batches');
+  {
+    const sheetRowsIn = [
+      ['No', 'PackingID', '重量 KG.', '长', '宽', '高', '类别', '重量', '类别', '类别', '数量'],
+      [1, 'CHX1001', 13, 37, 86, 57, '0000291-8', 13, '鞋子', '鞋子 : SHOES', 2],
+      [2, 'CHX1002', 22.7, 59, 39, 49, 435472969952509, 0.14, '饰品', '饰品 : TRINKET', 1],
+      [null, null, null, null, null, null, 'YT7661194920561', 0.46, '衣服', '衣服 : CLOTHES', 30],
+      [null, null, null, null, null, null, 'YT7661194920562', 0.5, '衣服', '衣服 : CLOTHES', 5],
+      [3, 'CHX1003', 0, 0, 0, 0, 'SF1', 1, '鞋子', '', 1],
+      [4, 'CHX1001', 1, 1, 1, 1, 'DUP', 1, '鞋子', '', 1],
+    ];
+    const bytes = new Uint8Array(await xlsxBlob([{ name: 'KOOK', rows: sheetRowsIn }]).arrayBuffer());
+    const { rows } = await readXlsx(bytes);
+    const parsed = parseWarehouseSheet(rows);
+    assert.deepEqual(parsed.errors, []);
+    assert.equal(parsed.boxes.length, 4);
+    assert.equal(parsed.boxes[1].parcels.length, 3);
+    assert.equal(parsed.boxes[1].parcels[0].tracking, '435472969952509'); // long numbers stay whole
+    assert.deepEqual(fileWords('BGD101-MIX-KOOK - 12-11-2026.xlsx').slice(0, 3), ['BGD101', 'MIX', 'KOOK']);
+    assert.equal(parseWarehouseSheet([['a', 'b', 'c']]).boxes.length, 0);
+    // the same sheet saved as CSV (quotes, ="…" text cells, CRLF) gives the same boxes; GBK files are decoded too
+    const csv = sheetRowsIn.map((r) => r.map((c) => c == null ? '' : typeof c === 'string' && c.includes(':') ? `"${c}"` : c === '0000291-8' ? '="0000291-8"' : String(c)).join(',')).join('\r\n');
+    const fromCsv = parseWarehouseSheet(parseCsv(decodeText(new TextEncoder().encode('\uFEFF' + csv))));
+    assert.deepEqual(fromCsv, parsed);
+    assert.equal(decodeText(new Uint8Array([0xd0, 0xac, 0xd7, 0xd3])), '鞋子');
+    assert.match(parseWarehouseSheet(parseCsv(csv.replace('435472969952509', '4.35473E+14'))).errors[0], /E\+14/);
+    const toBox = (bx: any, style: (cat: string) => number | undefined) => ({ seq: bx.seq, tracking_no: bx.box_id, weight: bx.weight, cubic1: bx.cubic1, cubic2: bx.cubic2, cubic3: bx.cubic3,
+      remark: bx.parcels.map((x: any) => x.tracking).join(', '), styles: bx.parcels.map((x: any) => ({ style_id: style(x.category), quantity: x.qty })) });
+    const styleOf = (c: string) => (c === '鞋子' ? shoes.id : c === '衣服' ? clothes.id : undefined);
+    const chk = await call('/packing/import-check', { body: { tracking_nos: ['CHX1001', 'CH60328'] } });
+    assert.deepEqual(chk.existing.map((x: any) => x.tracking_no), ['CH60328']); // from the old-format import above
+    const unique = parsed.boxes.filter((bx, i) => parsed.boxes.findIndex((y) => y.box_id === bx.box_id) === i);
+    await call('/packing/import-boxes', { body: { customer_id: 999999, boxes: [toBox(unique[0], styleOf)] }, expect: 400 });
+    // batch 1 (one box), then batch 2 repeats it plus the rest: the repeat is skipped, not created twice
+    const r1 = await call('/packing/import-boxes', { body: { customer_id: b.id, transport: 'ship', file: 'KOOK.xlsx', boxes: [toBox(unique[0], styleOf)] } });
+    assert.equal(r1.created.length, 1);
+    const r2 = await call('/packing/import-boxes', { body: { customer_id: b.id, transport: 'ship', ref: r1.ref, boxes: unique.map((bx) => toBox(bx, styleOf)) } });
+    assert.equal(r2.ref, r1.ref);
+    assert.deepEqual(r2.skipped, ['CHX1001']);
+    assert.equal(r2.created.length, 2);
+    const mixed = await call(`/packing/${r2.created[0].id}`);
+    assert.equal(mixed.reference_id, `${r1.ref}-2`);
+    assert.equal(mixed.tracking_no, 'CHX1002');
+    assert.equal(mixed.transport, 'ship');
+    assert.equal(mixed.weight, 22.7);
+    assert.deepEqual(mixed.styles.map((x: any) => [x.style_id, x.quantity]), [[clothes.id, 35]]); // unmatched 饰品 left out, 衣服 30 + 5
+    assert.ok((await call('/packing?ref=YT7661194920562')).some((x: any) => x.id === mixed.id)); // parcel tracking (remark) is searchable
+    assert.equal((await call(`/packing?ref=${r1.ref}`)).length, 3);
+    for (const c of [...r1.created, ...r2.created]) await call(`/packing/${c.id}`, { method: 'DELETE' });
+  }
 
   log('shipment round, load container, summary, payment');
   // a round must say truck or ship
