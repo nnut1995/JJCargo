@@ -3,7 +3,8 @@
 
 export type Cell = string | number | null | undefined;
 /** merges: ranges such as 'D4:D6' (shown vertically centred). */
-export interface Sheet { name: string; rows: Cell[][]; widths?: number[]; merges?: string[] }
+/** fitPage: print the sheet on one page (Excel's "Fit sheet on one page"). */
+export interface Sheet { name: string; rows: Cell[][]; widths?: number[]; merges?: string[]; fitPage?: boolean }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const colName = (i: number) => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
@@ -21,7 +22,7 @@ function sheetXml(sh: Sheet) {
     return typeof c === 'number' && Number.isFinite(c) ? `<c r="${ref}"${st}><v>${c}</v></c>` : `<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${esc(String(c))}</t></is></c>`;
   }).join('')}</row>`).join('');
   const merges = sh.merges?.length ? `<mergeCells count="${sh.merges.length}">${sh.merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : '';
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${cols}<sheetData>${rows}</sheetData>${merges}</worksheet>`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${sh.fitPage ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : ''}${cols}<sheetData>${rows}</sheetData>${merges}${sh.fitPage ? '<pageMargins left="0.5" right="0.5" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" fitToWidth="1" fitToHeight="1"/>' : ''}</worksheet>`;
 }
 
 let crcTable: number[] | null = null;

@@ -454,32 +454,26 @@ export function ShipmentReport() {
   const sorted = data.boxes.map((b: any, i: number) => ({ b, i })).sort((x: any, y: any) => String(x.b.customer_code).localeCompare(String(y.b.customer_code)) || x.i - y.i).map((x: any) => x.b);
   const span = (i: number) => { if (i > 0 && sorted[i - 1].customer_code === sorted[i].customer_code) return 0; let n = 1; while (sorted[i + n]?.customer_code === sorted[i].customer_code) n++; return n; };
   const plain = (s: string) => s.replace(/[ ⁠]/g, (c) => (c === ' ' ? ' ' : ''));
-  // one worksheet, sections stacked like the page: title, summary by category, then all sacks
+  // sheet 1: every package with a totals row; sheet 2: summary by category, fitted to one printed page
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const r4 = (n: number) => Math.round(n * 10000) / 10000;
-  const exportXlsx = () => {
-    const top = [
-      [`Packing list ${data.shipment.code}`, data.shipment.date, data.shipment.transport === 'truck' ? 'รถ 陆运' : data.shipment.transport === 'ship' ? 'เรือ 海运' : ''],
+  const head = [`Packing list ${data.shipment.code}`, data.shipment.date, data.shipment.transport === 'truck' ? 'รถ 陆运' : data.shipment.transport === 'ship' ? 'เรือ 海运' : ''];
+  const exportXlsx = () => downloadXlsx(`packing-list-${data.shipment.code}`, [
+    { name: 'Packing list', widths: [7, 7, 14, 14, 10, 16, 10, 40],
+      merges: sorted.flatMap((_: any, i: number) => (span(i) > 1 ? [`D${i + 2}:D${i + 1 + span(i)}`] : [])), rows: [
+      ['CTN', 'No', plain(t('Box', 'เลขกระสอบ', '包号')), plain(t('Customer', 'ลูกค้า', '客户')), 'kg', 'cm', 'm³', plain(t('Contents', 'สินค้า', '产品'))],
+      ...sorted.map((b: any, i: number) => [b.ctn, b.no, b.packing_code, span(i) ? b.customer_code : '', Number(b.weight) || 0, `${b.cubic1}×${b.cubic2}×${b.cubic3}`, r4(b.cbm),
+        plain(b.contents.map((c: any) => `${pick(c, lang) || '?'} ×${c.qty}`).join(', '))]),
+      [plain(t('Total', 'รวม', '合计')), '', `${data.boxes.length} ${plain(t('boxes', 'กระสอบ', '包'))}`, '', r2(sum(data.boxes, 'weight')), '', r4(sum(data.boxes, 'cbm'))],
+    ] },
+    { name: plain(t('Summary', 'สรุป', '汇总')), widths: [28, 12, 12, 12], fitPage: true, rows: [
+      head,
       [],
-      [plain(t('Summary by category', 'สรุปตามประเภทสินค้า', '按产品分类汇总'))],
       [plain(t('Category', 'ประเภทสินค้า', '产品分类')), plain(t('Sacks', 'กระสอบ', '包')), 'kg', 'm³'],
       ...summary.map((g) => [plain(g.cat), g.sacks, r2(g.weight), r4(g.cbm)]),
       [plain(t('Total', 'รวม', '合计')), data.boxes.length, r2(sum(data.boxes, 'weight')), r4(sum(data.boxes, 'cbm'))],
-      [],
-      [plain(t('All sacks', 'รายการกระสอบทั้งหมด', '全部包'))],
-      ['CTN', 'No', plain(t('Box', 'เลขกระสอบ', '包号')), plain(t('Customer', 'ลูกค้า', '客户')), 'kg', 'cm', 'm³', plain(t('Contents', 'สินค้า', '产品'))],
-    ];
-    const first = top.length + 1; // sheet row of the first sack
-    downloadXlsx(`packing-list-${data.shipment.code}`, [
-      { name: 'Packing list', widths: [24, 10, 14, 14, 10, 16, 10, 50],
-        merges: sorted.flatMap((_: any, i: number) => (span(i) > 1 ? [`D${first + i}:D${first + i + span(i) - 1}`] : [])), rows: [
-        ...top,
-        ...sorted.map((b: any, i: number) => [b.ctn, b.no, b.packing_code, span(i) ? b.customer_code : '', Number(b.weight) || 0, `${b.cubic1}×${b.cubic2}×${b.cubic3}`, r4(b.cbm),
-          plain(b.contents.map((c: any) => `${pick(c, lang) || '?'} ×${c.qty}`).join(', '))]),
-        [`${data.boxes.length} ${plain(t('boxes', 'กระสอบ', '包'))}`, '', '', '', r2(sum(data.boxes, 'weight')), '', r4(sum(data.boxes, 'cbm'))],
-      ] },
-    ]);
-  };
+    ] },
+  ]);
   return (
     <Page back="/shipments" title={`${t('Packing list', 'รายงาน Packing list', '装箱单')} · ${data.shipment.code}`} actions={<>
       <button onClick={exportXlsx}><FileSpreadsheet size={16} aria-hidden /> {t('Export Excel', 'Export Excel', '导出 Excel')}</button>
