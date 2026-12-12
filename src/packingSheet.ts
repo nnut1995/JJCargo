@@ -48,6 +48,10 @@ export function parseWarehouseSheet(rows: XCell[][]): SheetResult {
       errors.push(`Row ${excelRow}: parcel without a PackingID above it / แถวที่ ${excelRow} ไม่มีเลขกล่อง`);
       continue;
     }
+    // a CSV saved from Excel can show long numbers as 4.35473E+14: the real digits are gone
+    for (const v of [boxId, parcel.tracking]) if (/^\d(\.\d+)?e\+\d+$/i.test(v)) {
+      errors.push(`Row ${excelRow}: ${v} — number cut by Excel, use the .xlsx file / เลขถูกตัดเป็น E+ ใช้ไฟล์ .xlsx แทน / 数字被截断，请用 .xlsx`);
+    }
     if (hasParcel) {
       if (!(parcel.weight >= 0)) parcel.weight = 0;
       if (!(parcel.qty >= 0)) { errors.push(`Row ${excelRow}: 数量 is not a number`); parcel.qty = 0; }

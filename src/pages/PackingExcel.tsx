@@ -7,6 +7,7 @@ import { api, useApp, useLang, useT, pick, money, cbm } from '../lib';
 import { Grid, Field, Table, CustomerPick, ShipmentPick, StylePick, Badge, Modal, Stat, useAsk, useToast } from '../ui';
 import { FileSpreadsheet, TriangleAlert } from 'lucide-react';
 import { readXlsx } from '../xlsxRead';
+import { parseCsv, decodeText } from '../csvRead';
 import { parseWarehouseSheet, categoryKeys, fileWords, type SheetBox, type SheetParcel } from '../packingSheet';
 
 const BATCH = 50;
@@ -22,7 +23,10 @@ export function ExcelFilePick({ onParsed }: { onParsed: (f: ParsedFile) => void 
   const read = async (file: File) => {
     setBusy(true);
     try {
-      const { sheet, rows } = await readXlsx(await file.arrayBuffer());
+      const buf = await file.arrayBuffer();
+      const isZip = new Uint8Array(buf.slice(0, 2))[0] === 0x50 && new Uint8Array(buf.slice(0, 2))[1] === 0x4b; // "PK" = .xlsx
+      if (!isZip && /\.xls$/i.test(file.name)) throw new Error(t('Old .xls is not supported: save as .xlsx or .csv', 'ไฟล์ .xls แบบเก่ายังไม่รองรับ กรุณาบันทึกเป็น .xlsx หรือ .csv', '不支持旧版 .xls，请另存为 .xlsx 或 .csv'));
+      const { sheet, rows } = isZip ? await readXlsx(buf) : { sheet: 'CSV', rows: parseCsv(decodeText(buf)) };
       const r = parseWarehouseSheet(rows);
       if (!r.boxes.length) { toast(r.errors[0] || t('No boxes found in the file', 'ไม่พบข้อมูลกล่องในไฟล์', '文件里没有包裹'), 'err'); return; }
       onParsed({ name: file.name, sheet, ...r });
@@ -32,12 +36,12 @@ export function ExcelFilePick({ onParsed }: { onParsed: (f: ParsedFile) => void 
   };
   return (
     <div>
-      <p className="muted" style={{ marginTop: 0 }}>{t('Packing list from the China warehouse (.xlsx). Columns:', 'ไฟล์ Packing list จากโกดังจีน (.xlsx) คอลัมน์ตามนี้', '中国仓库装箱单 (.xlsx)，列如下')}</p>
+      <p className="muted" style={{ marginTop: 0 }}>{t('Packing list from the China warehouse (.xlsx or .csv). Columns:', 'ไฟล์ Packing list จากโกดังจีน (.xlsx หรือ .csv) คอลัมน์ตามนี้', '中国仓库装箱单 (.xlsx 或 .csv)，列如下')}</p>
       <pre className="muted" style={{ whiteSpace: 'pre-wrap' }}>{'A No | B PackingID | C 重量 KG. | D 长 | E 宽 | F 高 | G 单号 | H 重量 | I 类别 | J 类别(翻译) | K 数量\n'}
         {t('A row with a PackingID is one box; rows below it with A–F empty are more parcels in the same box.',
           'แถวที่มี PackingID = 1 กล่อง แถวถัดไปที่ A–F ว่าง = พัสดุเพิ่มในกล่องเดียวกัน', '有 PackingID 的行是一个包，下面 A–F 为空的行是同一包里的小件')}</pre>
-      <Field label={t('Excel file', 'ไฟล์ Excel', 'Excel 文件')}>
-        <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={busy}
+      <Field label={t('Excel / CSV file', 'ไฟล์ Excel / CSV', 'Excel / CSV 文件')}>
+        <input type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" disabled={busy}
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) read(f); }} />
       </Field>
     </div>

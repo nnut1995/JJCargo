@@ -630,7 +630,7 @@ function PackingImportModal({ onClose, onSaved }: { onClose: () => void; onSaved
         </>}
       </>}>
       <Tabs value={kind} onChange={(k) => setKind(k as any)} tabs={[
-        { key: 'excel', label: t('Excel (warehouse list)', 'Excel (Packing list โกดังจีน)', 'Excel（仓库装箱单）') },
+        { key: 'excel', label: t('Excel / CSV (warehouse list)', 'Excel / CSV (Packing list โกดังจีน)', 'Excel / CSV（仓库装箱单）') },
         { key: 'text', label: t('Text rows', 'ข้อความ / CSV', '文本 / CSV') },
       ]} />
       {kind === 'excel' ? <ExcelFilePick onParsed={setExcel} /> : <>

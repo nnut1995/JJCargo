@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { xlsxBlob } from '../src/xlsx.js';
 import { readXlsx } from '../src/xlsxRead.js';
 import { parseWarehouseSheet, fileWords } from '../src/packingSheet.js';
+import { parseCsv, decodeText } from '../src/csvRead.js';
 
 export type Call = (path: string, opts?: { method?: string; body?: unknown; expect?: number }) => Promise<any>;
 
@@ -198,6 +199,12 @@ export async function runFlow(call: Call, log = (_: string) => {}) {
     assert.equal(parsed.boxes[1].parcels[0].tracking, '435472969952509'); // long numbers stay whole
     assert.deepEqual(fileWords('BGD101-MIX-KOOK - 12-11-2026.xlsx').slice(0, 3), ['BGD101', 'MIX', 'KOOK']);
     assert.equal(parseWarehouseSheet([['a', 'b', 'c']]).boxes.length, 0);
+    // the same sheet saved as CSV (quotes, ="…" text cells, CRLF) gives the same boxes; GBK files are decoded too
+    const csv = sheetRowsIn.map((r) => r.map((c) => c == null ? '' : typeof c === 'string' && c.includes(':') ? `"${c}"` : c === '0000291-8' ? '="0000291-8"' : String(c)).join(',')).join('\r\n');
+    const fromCsv = parseWarehouseSheet(parseCsv(decodeText(new TextEncoder().encode('\uFEFF' + csv))));
+    assert.deepEqual(fromCsv, parsed);
+    assert.equal(decodeText(new Uint8Array([0xd0, 0xac, 0xd7, 0xd3])), '鞋子');
+    assert.match(parseWarehouseSheet(parseCsv(csv.replace('435472969952509', '4.35473E+14'))).errors[0], /E\+14/);
     const toBox = (bx: any, style: (cat: string) => number | undefined) => ({ seq: bx.seq, tracking_no: bx.box_id, weight: bx.weight, cubic1: bx.cubic1, cubic2: bx.cubic2, cubic3: bx.cubic3,
       remark: bx.parcels.map((x: any) => x.tracking).join(', '), styles: bx.parcels.map((x: any) => ({ style_id: style(x.category), quantity: x.qty })) });
     const styleOf = (c: string) => (c === '鞋子' ? shoes.id : c === '衣服' ? clothes.id : undefined);
