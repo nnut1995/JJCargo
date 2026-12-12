@@ -460,22 +460,27 @@ export function ShipmentReport() {
   const boxCodes = (c: { boxes: any[] }) => c.boxes.map((b) => b.packing_code).join(', ');
   const catsOf = (c: { boxes: any[] }) => { const m = new Map<string, number>(); c.boxes.forEach((b) => m.set(catOf(b), (m.get(catOf(b)) || 0) + 1)); return [...m].map(([k, n]) => `${k} ×${n}`).join(', '); };
   const plain = (s: string) => s.replace(/[ ⁠]/g, (c) => (c === ' ' ? ' ' : ''));
+  // one worksheet, sections stacked like the page: title, summary by category, by customer, all sacks
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const r4 = (n: number) => Math.round(n * 10000) / 10000;
   const exportXlsx = () => downloadXlsx(`packing-list-${data.shipment.code}`, [
-    { name: plain(t('Summary', 'สรุป', '汇总')), widths: [28, 12, 12, 12], rows: [
+    { name: 'Packing list', widths: [24, 10, 14, 14, 12, 16, 10, 22, 50], rows: [
       [`Packing list ${data.shipment.code}`, data.shipment.date, data.shipment.transport === 'truck' ? 'รถ 陆运' : data.shipment.transport === 'ship' ? 'เรือ 海运' : ''],
       [],
+      [plain(t('Summary by category', 'สรุปตามประเภทสินค้า', '按产品分类汇总'))],
       [plain(t('Category', 'ประเภทสินค้า', '产品分类')), plain(t('Sacks', 'กระสอบ', '包')), 'kg', 'm³'],
-      ...summary.map((g) => [plain(g.cat), g.sacks, Math.round(g.weight * 100) / 100, Math.round(g.cbm * 10000) / 10000]),
-      [plain(t('Total', 'รวม', '合计')), data.boxes.length, Math.round(sum(data.boxes, 'weight') * 100) / 100, Math.round(sum(data.boxes, 'cbm') * 10000) / 10000],
-    ] },
-    { name: plain(t('By customer', 'ตามลูกค้า', '按客户')), widths: [14, 10, 12, 12, 30, 60], rows: [
+      ...summary.map((g) => [plain(g.cat), g.sacks, r2(g.weight), r4(g.cbm)]),
+      [plain(t('Total', 'รวม', '合计')), data.boxes.length, r2(sum(data.boxes, 'weight')), r4(sum(data.boxes, 'cbm'))],
+      [],
+      [plain(t('Summary by customer', 'สรุปตามลูกค้า', '按客户汇总'))],
       [plain(t('Customer', 'ลูกค้า', '客户')), plain(t('Sacks', 'กระสอบ', '包')), 'kg', 'm³', plain(t('Category', 'ประเภทสินค้า', '产品分类')), plain(t('Sack nos.', 'เลขกระสอบ', '包号'))],
-      ...byCustomer.map((c) => [c.code, c.boxes.length, Math.round(c.weight * 100) / 100, Math.round(c.cbm * 10000) / 10000, plain(catsOf(c)), boxCodes(c)]),
-    ] },
-    { name: 'Packing list', widths: [7, 7, 14, 14, 10, 16, 10, 22, 40], rows: [
+      ...byCustomer.map((c) => [c.code, c.boxes.length, r2(c.weight), r4(c.cbm), plain(catsOf(c)), boxCodes(c)]),
+      [],
+      [plain(t('All sacks', 'รายการกระสอบทั้งหมด', '全部包'))],
       ['CTN', 'No', plain(t('Box', 'เลขกระสอบ', '包号')), plain(t('Customer', 'ลูกค้า', '客户')), 'kg', 'cm', 'm³', plain(t('Category', 'ประเภทสินค้า', '产品分类')), plain(t('Contents', 'สินค้า', '产品'))],
-      ...data.boxes.map((b: any) => [b.ctn, b.no, b.packing_code, b.customer_code, Number(b.weight) || 0, `${b.cubic1}×${b.cubic2}×${b.cubic3}`, Math.round(b.cbm * 10000) / 10000, plain(catOf(b)),
+      ...data.boxes.map((b: any) => [b.ctn, b.no, b.packing_code, b.customer_code, Number(b.weight) || 0, `${b.cubic1}×${b.cubic2}×${b.cubic3}`, r4(b.cbm), plain(catOf(b)),
         plain(b.contents.map((c: any) => `${pick(c, lang) || '?'} ×${c.qty}`).join(', '))]),
+      [`${data.boxes.length} ${plain(t('boxes', 'กระสอบ', '包'))}`, '', '', '', r2(sum(data.boxes, 'weight')), '', r4(sum(data.boxes, 'cbm'))],
     ] },
   ]);
   return (
