@@ -49,6 +49,8 @@ function OtherCustomersPick({ value, main, onChange }: { value: number[] | undef
     </div>
   );
 }
+/** kg per CBM (density) of a customer line or of the whole list; '—' when there is no size */
+const kgPerCbm = (kg: any, cbm: any) => Number(cbm) > 0 ? money(Number(kg || 0) / Number(cbm), 2) : '—';
 const useTransportText = () => { const t = useT(); return (v?: string | null) => v === 'truck' ? t('Truck', 'รถ', '陆运') : v === 'ship' ? t('Ship', 'เรือ', '海运') : ''; };
 const orderLabel = (r: { order_no?: string | null; order_id?: number }) => r.order_no || `#${r.order_id}`;
 /** One goods receipt = one running ref number; the -n suffix (boxes saved together) is ignored. */
@@ -495,6 +497,8 @@ export function PackingList() {
   const [edit, setEdit] = useState<number | null>(null);
   const [sel, setSel] = useState<Set<any>>(new Set());
   const [print, setPrint] = useState<{ packings: any[]; start: 'labels' | 'receipt' } | null>(null);
+  const [printSum, setPrintSum] = useState(false); // print the per-customer summary with the current filters
+  const { lookups } = useApp();
   const { run } = useAction();
   const { ask } = useAsk();
   const dialog = sp.get('open') as PackDialog | null;
@@ -569,6 +573,8 @@ export function PackingList() {
       {grouped ? <>
         <div className="row" style={{ margin: '0 0 10px', alignItems: 'center' }}>
           <span className="muted">{groups.data ? `${groups.data.length} ${t('customers', 'ลูกค้า', '客户')} · ${groups.data.reduce((n, g) => n + g.boxes, 0)} ${t('boxes', 'กล่อง', '包')}` : ''}</span>
+          <span style={{ flex: 1 }} />
+          <button disabled={!groups.data?.length} onClick={() => setPrintSum(true)}><Printer size={16} aria-hidden /> {t('Print summary', 'ปริ้นสรุป', '打印汇总')}</button>
         </div>
         <Table rows={groups.data} onRow={(g) => { setSel(new Set()); setCust({ id: g.customer_id, code: g.customer_code }); }} columns={[
           { key: 'customer_code', label: t('Customer', 'ลูกค้า', '客户'), render: (g) => g.sacks ? <Badge tone="info">{g.customer_code}</Badge> : <b>{g.customer_code}</b> },
@@ -577,6 +583,8 @@ export function PackingList() {
           { key: 'unweighed', label: t('Not weighed', 'ยังไม่ชั่ง', '未称'), align: 'right', sum: true, digits: 0, render: (g) => g.unweighed ? <Badge tone="warn">{g.unweighed}</Badge> : 0 },
           { key: 'weight', label: 'kg', align: 'right', sum: true, render: (g) => money(g.weight || 0) },
           { key: 'cbm', label: t('CBM', 'คิว', '立方'), align: 'right', sum: true, digits: 4, render: (g) => Number(g.cbm || 0).toFixed(4) },
+          { key: 'kg_cbm', label: t('kg/CBM', 'กก./คิว', '公斤/立方'), align: 'right', render: (g) => kgPerCbm(g.weight, g.cbm),
+            total: (rows) => kgPerCbm(rows.reduce((n, g) => n + Number(g.weight || 0), 0), rows.reduce((n, g) => n + Number(g.cbm || 0), 0)) },
           { key: 'order_nos', label: t('Order no.', 'เลขออเดอร์', '订单号'), render: (g) => <span className="clip">{g.order_nos || ''}</span> },
           { key: 'last_packed', label: t('Last packed', 'แพคล่าสุด', '最近打包'), render: (g) => g.last_packed?.slice(0, 16) },
         ]} empty={t('No boxes', 'ไม่มีรายการ', '没有')} />
@@ -586,11 +594,56 @@ export function PackingList() {
         </Modal>
       </> : boxesView}
       {edit && <PackingEditModal id={edit} onClose={() => setEdit(null)} onSaved={reload} />}
+      <PrintModal open={printSum && !!groups.data} onClose={() => setPrintSum(false)} title={t('Packing summary', 'สรุปแพคของ', '打包汇总')}>
+        {groups.data && <PackingSummaryDoc rows={groups.data} filters={[
+          q.shipment_id && `${t('Round', 'รอบขนส่ง', '发货单')}: ${(() => { const s = lookups.shipments.find((x: any) => x.id === q.shipment_id); return s ? `${s.code} · ${s.date}` : q.shipment_id; })()}`,
+          q.transport && `${t('Transport', 'รถ/เรือ', '运输')}: ${transportText(q.transport)}`,
+          `${t('Status', 'สถานะ', '状态')}: ${q.sent === '0' ? t('Not loaded yet', 'ยังไม่ขึ้นตู้', '未发货') : q.sent === '1' ? t('On container', 'ขึ้นตู้แล้ว', '已发') : t('All', 'ทั้งหมด', '全部')}`,
+          q.unmeasured === '1' && `${t('Weight / size', 'น้ำหนัก / ขนาด', '重量尺寸')}: ${t('Not weighed yet', 'ยังไม่ชั่ง/วัด', '未称重')}`,
+        ].filter(Boolean) as string[]} />}
+      </PrintModal>
       <PackPrint packings={print?.packings || null} start={print?.start} onClose={() => setPrint(null)} />
       {(dialog === 'new' && canNew) && <PackNewModal mode="order" order={sp.get('order') || ''} onClose={closeDialog} onSaved={reload} />}
       {(dialog === 'nobill' && canNobill) && <PackNewModal mode="nobill" onClose={closeDialog} onSaved={reload} />}
       {(dialog === 'file' && canFile) && <PackingImportModal onClose={closeDialog} onSaved={reload} />}
     </Page>
+  );
+}
+
+/** Printable per-customer packing summary (what the overview table shows), headed by the filters it was made with. */
+function PackingSummaryDoc({ rows, filters }: { rows: any[]; filters: string[] }) {
+  const t = useT();
+  const sum = (k: string) => rows.reduce((n, g) => n + Number(g[k] || 0), 0);
+  const now = new Date();
+  const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  return (
+    <div className="doc">
+      <h2>{t('Packing summary', 'สรุปแพคของ', '打包汇总')}</h2>
+      <p>{filters.join(' · ')}</p>
+      <p className="muted">{t('Printed', 'พิมพ์เมื่อ', '打印时间')}: {stamp} · {rows.length} {t('customers', 'ลูกค้า', '客户')} · {sum('boxes')} {t('boxes', 'กล่อง', '包')}</p>
+      <table>
+        <thead><tr>
+          <th>#</th><th>{t('Customer', 'ลูกค้า', '客户')}</th><th style={{ textAlign: 'right' }}>{t('Boxes', 'จำนวนกล่อง', '包数')}</th>
+          <th style={{ textAlign: 'right' }}>{t('Not loaded', 'ยังไม่ขึ้นตู้', '未发货')}</th><th style={{ textAlign: 'right' }}>{t('Not weighed', 'ยังไม่ชั่ง', '未称')}</th>
+          <th style={{ textAlign: 'right' }}>kg</th><th style={{ textAlign: 'right' }}>{t('CBM', 'คิว', '立方')}</th><th style={{ textAlign: 'right' }}>{t('kg/CBM', 'กก./คิว', '公斤/立方')}</th>
+          <th>{t('Order no.', 'เลขออเดอร์', '订单号')}</th>
+        </tr></thead>
+        <tbody>{rows.map((g, i) => (
+          <tr key={g.customer_id}>
+            <td>{i + 1}</td><td><b>{g.customer_code}</b></td><td style={{ textAlign: 'right' }}>{g.boxes}</td>
+            <td style={{ textAlign: 'right' }}>{g.not_sent}</td><td style={{ textAlign: 'right' }}>{g.unweighed}</td>
+            <td style={{ textAlign: 'right' }}>{money(g.weight || 0)}</td><td style={{ textAlign: 'right' }}>{Number(g.cbm || 0).toFixed(4)}</td>
+            <td style={{ textAlign: 'right' }}>{kgPerCbm(g.weight, g.cbm)}</td><td>{g.order_nos || ''}</td>
+          </tr>
+        ))}</tbody>
+        <tfoot><tr>
+          <td /><td><b>{t('Total', 'รวม', '合计')}</b></td><td style={{ textAlign: 'right' }}><b>{sum('boxes')}</b></td>
+          <td style={{ textAlign: 'right' }}><b>{sum('not_sent')}</b></td><td style={{ textAlign: 'right' }}><b>{sum('unweighed')}</b></td>
+          <td style={{ textAlign: 'right' }}><b>{money(sum('weight'))}</b></td><td style={{ textAlign: 'right' }}><b>{sum('cbm').toFixed(4)}</b></td>
+          <td style={{ textAlign: 'right' }}><b>{kgPerCbm(sum('weight'), sum('cbm'))}</b></td><td />
+        </tr></tfoot>
+      </table>
+    </div>
   );
 }
 

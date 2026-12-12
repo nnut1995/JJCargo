@@ -235,6 +235,8 @@ export interface Col<T = any> {
   sum?: boolean;
   /** decimals for the sum row (default 2) */
   digits?: number;
+  /** custom total-row cell (e.g. a ratio of two sums); takes precedence over sum */
+  total?: (rows: T[]) => ReactNode;
   width?: number | string;
 }
 const TABLE_STEP = 150;
@@ -244,7 +246,7 @@ export function Table<T = any>({ columns, rows, onRow, rowKey = 'id', selectable
 }) {
   const t = useT();
   const list = rows || [];
-  const hasSum = columns.some((c) => c.sum);
+  const hasSum = columns.some((c) => c.sum || c.total);
   // Long lists (up to 2000 boxes) render in steps: the first rows show at once, more are added when the end scrolls into view.
   const [limit, setLimit] = useState(TABLE_STEP);
   // reset on a new result, not on every render (callers often pass a freshly filtered array)
@@ -310,7 +312,7 @@ export function Table<T = any>({ columns, rows, onRow, rowKey = 'id', selectable
               {selectable && <td />}
               {columns.map((c, i) => (
                 <td key={c.key} className="num" style={{ textAlign: c.money || c.sum || c.align === 'right' ? 'right' : undefined }}>
-                  {c.sum ? money(list.reduce((s, r: any) => s + (Number(r[c.key]) || 0), 0), c.digits ?? 2) : i === 0 ? <span className="muted">{t('Total', 'รวม', '合计')}</span> : ''}
+                  {c.total ? c.total(list) : c.sum ? money(list.reduce((s, r: any) => s + (Number(r[c.key]) || 0), 0), c.digits ?? 2) : i === 0 ? <span className="muted">{t('Total', 'รวม', '合计')}</span> : ''}
                 </td>
               ))}
             </tr>
