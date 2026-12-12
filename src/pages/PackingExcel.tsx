@@ -8,12 +8,19 @@ import { Grid, Field, Table, CustomerPick, ShipmentPick, StylePick, Badge, Modal
 import { FileSpreadsheet, TriangleAlert } from 'lucide-react';
 import { readXlsx } from '../xlsxRead';
 import { parseCsv, decodeText } from '../csvRead';
-import { parseWarehouseSheet, categoryKeys, fileWords, type SheetBox, type SheetParcel } from '../packingSheet';
+import { parseWarehouseSheet, isWarehouseSheet, categoryKeys, fileWords, type SheetBox, type SheetParcel } from '../packingSheet';
 
 const BATCH = 50;
 const CAT_MAP_KEY = 'jj.packingImport.categories';
 
 export interface ParsedFile { name: string; sheet: string; boxes: SheetBox[]; errors: string[] }
+
+/** Text in the warehouse template (pasted or a .csv picked in the Text tab) -> parsed file, or null when it is another layout. */
+export function warehouseText(name: string, text: string): ParsedFile | null {
+  const rows = parseCsv(text);
+  if (!isWarehouseSheet(rows)) return null;
+  return { name, sheet: 'CSV', ...parseWarehouseSheet(rows) };
+}
 
 /** File input + template help; calls onParsed when the file was read. */
 export function ExcelFilePick({ onParsed }: { onParsed: (f: ParsedFile) => void }) {
