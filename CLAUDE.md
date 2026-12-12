@@ -95,6 +95,9 @@ scripts/flow.ts        full business flow through the API with assertions (used 
   Orders: `/orders` (`OrdersHub`) holds the order list and supplier bills as tabs with one search box; `/packages` and `/lookup` redirect there.
   Packing: `/packing` (`PackingList`) is the box list with filters; *Pack & weigh*, *Receive without bill* and *Pack from file* open as dialogs
   (`?open=new|nobill|file`, `&order=` prefills the order no.); `/packing/new`, `/packing/nobill`, `/packing/import` redirect there.
+  Excel import (in *Pack from file*, tab Excel): the browser reads the China-warehouse packing list (`src/xlsxRead.ts`, `src/packingSheet.ts`),
+  shows a review dialog (`src/pages/PackingExcel.tsx`), then saves 50 boxes per `POST /api/packing/import-boxes`. PackingID -> `tracking_no`
+  (already saved = skipped, so a batch can be re-sent), parcel trackings -> `remark` (searchable), 类别 -> `packing_styles`, one ref `REF-n` per file.
   Shipments: `/shipments` lists rounds (filters, status, arrived, edit) with *New round* and *Load container* as dialogs (`?open=new|load&round=`); `/shipments/load` redirects there.
 
 ## Conventions

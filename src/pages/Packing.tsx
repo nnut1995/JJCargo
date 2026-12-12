@@ -3,6 +3,7 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { api, useApi, useApp, useCan, useLang, useT, pick, cbm, money } from '../lib';
 import { Page, Card, Grid, Field, Table, CustomerPick, ShipmentPick, StylePick, Badge, Modal, PrintModal, Barcode, Tabs, useAction, useAsk, useToast, Bi } from '../ui';
 import { Printer, ReceiptText, Plus, X, PackagePlus, PackageOpen, FileSpreadsheet, ArrowLeft, Combine, Ungroup } from 'lucide-react';
+import { ExcelFilePick, ExcelReviewModal, type ParsedFile } from './PackingExcel';
 
 // One reference per box for lists: order no. first, then tracking, then the reference id (yyyymmnnnn).
 /** Box code + sack info: a sack shows how many parcels it holds, a parcel shows which sack it is in. */
@@ -589,7 +590,7 @@ export function PackingList() {
       <PackPrint packings={print?.packings || null} start={print?.start} onClose={() => setPrint(null)} />
       {(dialog === 'new' && canNew) && <PackNewModal mode="order" order={sp.get('order') || ''} onClose={closeDialog} onSaved={reload} />}
       {(dialog === 'nobill' && canNobill) && <PackNewModal mode="nobill" onClose={closeDialog} onSaved={reload} />}
-      {(dialog === 'file' && canFile) && <PackingImportModal onClose={closeDialog} onSaved={reload} />}
+      {(dialog === 'file' && canFile) && <PackingImportModal onClose={closeDialog} onSaved={(ref) => { if (ref) { setCust(null); setQ((x: any) => ({ ...x, ref, sent: '' })); } else reload(); }} />}
     </Page>
   );
 }
@@ -603,9 +604,11 @@ export function PackingRedirect({ open }: { open: PackDialog }) {
 }
 
 /** BuckPackingcs — paste rows from a forwarder's file and create / update boxes in bulk. */
-function PackingImportModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+function PackingImportModal({ onClose, onSaved }: { onClose: () => void; onSaved: (ref?: string | null) => void }) {
   const t = useT();
   const toast = useToast();
+  const [kind, setKind] = useState<'excel' | 'text'>('excel');
+  const [excel, setExcel] = useState<ParsedFile | null>(null);
   const [text, setText] = useState('');
   const [style, setStyle] = useState<any>(null);
   const [transport, setTransport] = useState('');
@@ -616,13 +619,21 @@ function PackingImportModal({ onClose, onSaved }: { onClose: () => void; onSaved
     const r: any = await run(() => api('/packing/import', { body: { text, commit: true, style_id: style, transport } }));
     if (r) { setRows(null); setText(''); toast(`${r.created.length} ${t('boxes saved', 'กระสอบบันทึกแล้ว', '包已保存')}`); onSaved(); onClose(); }
   };
+  if (excel) return <ExcelReviewModal file={excel} onClose={onClose} onBack={() => setExcel(null)} onSaved={onSaved} />;
   return (
     <Modal open wide onClose={onClose} title={t('Pack from file', 'แพคจากไฟล์', '从文件打包')}
       footer={<>
         <button onClick={onClose}>{t('Cancel', 'ยกเลิก', '取消')}</button>
-        <button onClick={preview} disabled={!text.trim() || busy}>{t('Preview', 'ตรวจข้อมูลก่อนบันทึก', '预览')}</button>
-        <button className="primary" onClick={commit} disabled={!rows || busy}>{t('Save boxes', 'บันทึก', '保存')}</button>
+        {kind === 'text' && <>
+          <button onClick={preview} disabled={!text.trim() || busy}>{t('Preview', 'ตรวจข้อมูลก่อนบันทึก', '预览')}</button>
+          <button className="primary" onClick={commit} disabled={!rows || busy}>{t('Save boxes', 'บันทึก', '保存')}</button>
+        </>}
       </>}>
+      <Tabs value={kind} onChange={(k) => setKind(k as any)} tabs={[
+        { key: 'excel', label: t('Excel (warehouse list)', 'Excel (Packing list โกดังจีน)', 'Excel（仓库装箱单）') },
+        { key: 'text', label: t('Text rows', 'ข้อความ / CSV', '文本 / CSV') },
+      ]} />
+      {kind === 'excel' ? <ExcelFilePick onParsed={setExcel} /> : <>
       <p className="muted" style={{ marginTop: 0 }}>{t('Paste rows or load a .txt/.csv file. Two formats are understood:', 'วางข้อมูลหรือเลือกไฟล์ รองรับ 2 แบบ', '粘贴或选择文件，支持两种格式')}</p>
       <pre className="muted" style={{ whiteSpace: 'pre-wrap' }}>{'1) rowid|ctn|no|PK0001|custId|CODE|weight|width|length|height|CHtracking   (old JJCargo ShipmentN.txt)\n2) CODE,weight,width,length,height,tracking,remark   (CSV or tab separated)'}</pre>
       <Grid cols={3}>
@@ -643,6 +654,7 @@ function PackingImportModal({ onClose, onSaved }: { onClose: () => void; onSaved
           ]} />
         </div>
       )}
+      </>}
     </Modal>
   );
 }
