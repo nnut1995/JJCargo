@@ -450,21 +450,15 @@ export function ShipmentReport() {
     groups.set(cat, g);
   }
   const summary = [...groups.values()].sort((a, b) => b.sacks - a.sacks);
-  const custMap = new Map<string, { code: string; boxes: any[]; weight: number; cbm: number }>();
-  for (const b of data.boxes) {
-    const c = custMap.get(b.customer_code) || { code: b.customer_code, boxes: [] as any[], weight: 0, cbm: 0 };
-    c.boxes.push(b); c.weight += Number(b.weight) || 0; c.cbm += b.cbm || 0;
-    custMap.set(b.customer_code, c);
-  }
-  const byCustomer = [...custMap.values()].sort((a, b) => String(a.code).localeCompare(String(b.code)));
-  const boxCodes = (c: { boxes: any[] }) => c.boxes.map((b) => b.packing_code).join(', ');
-  const catsOf = (c: { boxes: any[] }) => { const m = new Map<string, number>(); c.boxes.forEach((b) => m.set(catOf(b), (m.get(catOf(b)) || 0) + 1)); return [...m].map(([k, n]) => `${k} ×${n}`).join(', '); };
+  // all sacks grouped by customer (one merged customer cell per group); order inside a group stays CTN / No
+  const sorted = data.boxes.map((b: any, i: number) => ({ b, i })).sort((x: any, y: any) => String(x.b.customer_code).localeCompare(String(y.b.customer_code)) || x.i - y.i).map((x: any) => x.b);
+  const span = (i: number) => { if (i > 0 && sorted[i - 1].customer_code === sorted[i].customer_code) return 0; let n = 1; while (sorted[i + n]?.customer_code === sorted[i].customer_code) n++; return n; };
   const plain = (s: string) => s.replace(/[ ⁠]/g, (c) => (c === ' ' ? ' ' : ''));
-  // one worksheet, sections stacked like the page: title, summary by category, by customer, all sacks
+  // one worksheet, sections stacked like the page: title, summary by category, then all sacks
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const r4 = (n: number) => Math.round(n * 10000) / 10000;
-  const exportXlsx = () => downloadXlsx(`packing-list-${data.shipment.code}`, [
-    { name: 'Packing list', widths: [24, 10, 14, 14, 12, 16, 10, 22, 50], rows: [
+  const exportXlsx = () => {
+    const top = [
       [`Packing list ${data.shipment.code}`, data.shipment.date, data.shipment.transport === 'truck' ? 'รถ 陆运' : data.shipment.transport === 'ship' ? 'เรือ 海运' : ''],
       [],
       [plain(t('Summary by category', 'สรุปตามประเภทสินค้า', '按产品分类汇总'))],
@@ -472,17 +466,20 @@ export function ShipmentReport() {
       ...summary.map((g) => [plain(g.cat), g.sacks, r2(g.weight), r4(g.cbm)]),
       [plain(t('Total', 'รวม', '合计')), data.boxes.length, r2(sum(data.boxes, 'weight')), r4(sum(data.boxes, 'cbm'))],
       [],
-      [plain(t('Summary by customer', 'สรุปตามลูกค้า', '按客户汇总'))],
-      [plain(t('Customer', 'ลูกค้า', '客户')), plain(t('Sacks', 'กระสอบ', '包')), 'kg', 'm³', plain(t('Category', 'ประเภทสินค้า', '产品分类')), plain(t('Sack nos.', 'เลขกระสอบ', '包号'))],
-      ...byCustomer.map((c) => [c.code, c.boxes.length, r2(c.weight), r4(c.cbm), plain(catsOf(c)), boxCodes(c)]),
-      [],
       [plain(t('All sacks', 'รายการกระสอบทั้งหมด', '全部包'))],
-      ['CTN', 'No', plain(t('Box', 'เลขกระสอบ', '包号')), plain(t('Customer', 'ลูกค้า', '客户')), 'kg', 'cm', 'm³', plain(t('Category', 'ประเภทสินค้า', '产品分类')), plain(t('Contents', 'สินค้า', '产品'))],
-      ...data.boxes.map((b: any) => [b.ctn, b.no, b.packing_code, b.customer_code, Number(b.weight) || 0, `${b.cubic1}×${b.cubic2}×${b.cubic3}`, r4(b.cbm), plain(catOf(b)),
-        plain(b.contents.map((c: any) => `${pick(c, lang) || '?'} ×${c.qty}`).join(', '))]),
-      [`${data.boxes.length} ${plain(t('boxes', 'กระสอบ', '包'))}`, '', '', '', r2(sum(data.boxes, 'weight')), '', r4(sum(data.boxes, 'cbm'))],
-    ] },
-  ]);
+      ['CTN', 'No', plain(t('Box', 'เลขกระสอบ', '包号')), plain(t('Customer', 'ลูกค้า', '客户')), 'kg', 'cm', 'm³', plain(t('Contents', 'สินค้า', '产品'))],
+    ];
+    const first = top.length + 1; // sheet row of the first sack
+    downloadXlsx(`packing-list-${data.shipment.code}`, [
+      { name: 'Packing list', widths: [24, 10, 14, 14, 10, 16, 10, 50],
+        merges: sorted.flatMap((_: any, i: number) => (span(i) > 1 ? [`D${first + i}:D${first + i + span(i) - 1}`] : [])), rows: [
+        ...top,
+        ...sorted.map((b: any, i: number) => [b.ctn, b.no, b.packing_code, span(i) ? b.customer_code : '', Number(b.weight) || 0, `${b.cubic1}×${b.cubic2}×${b.cubic3}`, r4(b.cbm),
+          plain(b.contents.map((c: any) => `${pick(c, lang) || '?'} ×${c.qty}`).join(', '))]),
+        [`${data.boxes.length} ${plain(t('boxes', 'กระสอบ', '包'))}`, '', '', '', r2(sum(data.boxes, 'weight')), '', r4(sum(data.boxes, 'cbm'))],
+      ] },
+    ]);
+  };
   return (
     <Page back="/shipments" title={`${t('Packing list', 'รายงาน Packing list', '装箱单')} · ${data.shipment.code}`} actions={<>
       <button onClick={exportXlsx}><FileSpreadsheet size={16} aria-hidden /> {t('Export Excel', 'Export Excel', '导出 Excel')}</button>
@@ -497,21 +494,14 @@ export function ShipmentReport() {
           ))}</tbody>
           <tfoot><tr><td>{t('Total', 'รวม', '合计')}</td><td style={{ textAlign: 'right' }}>{data.boxes.length}</td><td style={{ textAlign: 'right' }}>{money(sum(data.boxes, 'weight'))}</td><td style={{ textAlign: 'right' }}>{sum(data.boxes, 'cbm').toFixed(4)}</td></tr></tfoot>
         </table>
-        <h3>{t('Summary by customer', 'สรุปตามลูกค้า', '按客户汇总')}</h3>
-        <table style={{ marginBottom: 20 }}>
-          <thead><tr><th>{t('Customer', 'ลูกค้า', '客户')}</th><th style={{ textAlign: 'right' }}>{t('Sacks', 'กระสอบ', '包')}</th><th style={{ textAlign: 'right' }}>kg</th><th style={{ textAlign: 'right' }}>m³</th><th>{t('Category', 'ประเภทสินค้า', '产品分类')}</th><th>{t('Sack nos.', 'เลขกระสอบ', '包号')}</th></tr></thead>
-          <tbody>{byCustomer.map((c) => (
-            <tr key={c.code}><td><b>{c.code}</b></td><td style={{ textAlign: 'right' }}>{c.boxes.length}</td><td style={{ textAlign: 'right' }}>{money(c.weight)}</td><td style={{ textAlign: 'right' }}>{c.cbm.toFixed(4)}</td><td>{catsOf(c)}</td><td>{boxCodes(c)}</td></tr>
-          ))}</tbody>
-        </table>
         <h3>{t('All sacks', 'รายการกระสอบทั้งหมด', '全部包')}</h3>
         <table>
-          <thead><tr><th>CTN</th><th>No</th><th>{t('Box', 'เลขกระสอบ', '包号')}</th><th>{t('Customer', 'ลูกค้า', '客户')}</th><th>kg</th><th>cm</th><th>m³</th><th>{t('Category', 'ประเภทสินค้า', '产品分类')}</th><th>{t('Contents', 'สินค้า', '产品')}</th></tr></thead>
-          <tbody>{data.boxes.map((b: any) => (
-            <tr key={b.id}><td>{b.ctn}</td><td>{b.no}</td><td>{b.packing_code}</td><td>{b.customer_code}</td><td>{b.weight}</td><td>{b.cubic1}×{b.cubic2}×{b.cubic3}</td><td>{b.cbm.toFixed(4)}</td>
-              <td>{catOf(b)}</td><td>{b.contents.map((c: any) => `${pick(c, lang) || '?'} ×${c.qty}`).join(', ')}</td></tr>
+          <thead><tr><th>CTN</th><th>No</th><th>{t('Box', 'เลขกระสอบ', '包号')}</th><th>{t('Customer', 'ลูกค้า', '客户')}</th><th>kg</th><th>cm</th><th>m³</th><th>{t('Contents', 'สินค้า', '产品')}</th></tr></thead>
+          <tbody>{sorted.map((b: any, i: number) => (
+            <tr key={b.id}><td>{b.ctn}</td><td>{b.no}</td><td>{b.packing_code}</td>{span(i) > 0 && <td rowSpan={span(i)} style={{ verticalAlign: 'middle', fontWeight: 600 }}>{b.customer_code}</td>}<td>{b.weight}</td><td>{b.cubic1}×{b.cubic2}×{b.cubic3}</td><td>{b.cbm.toFixed(4)}</td>
+              <td>{b.contents.map((c: any) => `${pick(c, lang) || '?'} ×${c.qty}`).join(', ')}</td></tr>
           ))}</tbody>
-          <tfoot><tr><td colSpan={4}>{data.boxes.length} {t('boxes', 'กระสอบ', '包')}</td><td>{money(sum(data.boxes, 'weight'))}</td><td /><td>{sum(data.boxes, 'cbm').toFixed(4)}</td><td colSpan={2} /></tr></tfoot>
+          <tfoot><tr><td colSpan={4}>{data.boxes.length} {t('boxes', 'กระสอบ', '包')}</td><td>{money(sum(data.boxes, 'weight'))}</td><td /><td>{sum(data.boxes, 'cbm').toFixed(4)}</td><td /></tr></tfoot>
         </table>
       </div>
     </Page>
