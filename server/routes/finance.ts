@@ -158,9 +158,18 @@ export function financeRouter() {
     removeBalanceBySource('transfer', t.id);
     const label = t.region === 'CN' ? (t.income ? '中国来钱 ฝากเงินที่เมืองจีน' : '中国拿钱 ถอนเงินที่เมืองจีน') : (t.income ? 'ฝากเงินที่เมืองไทย' : 'ถอนเงินที่เมืองไทย');
     if (t.income) addBalance({ customer_id: t.customer_id, currency, income: t.income, ref_code: t.ref_code, description: `${label} ${t.remark || ''}`, date: t.date, source: 'transfer', source_id: t.id, user });
-    if (t.expense) addBalance({ customer_id: t.customer_id, currency, expense: t.expense, ref_code: t.ref_code, description: `${label} ${t.remark || ''}`, date: t.date, source: 'transfer', source_id: t.id, user });
+    // China withdrawal: the amount typed already includes the service fee (Nat 2026-12-13):
+    // amount 2560, fee 10 -> customer is charged 2560 in total, 2550 actually leaves the account.
+    const paidOut = (t.expense || 0) - (transferFeeIncluded(t) ? (t.service_fee || 0) : 0);
+    if (t.expense) addBalance({ customer_id: t.customer_id, currency, expense: paidOut, ref_code: t.ref_code, description: `${label} ${t.remark || ''}`, date: t.date, source: 'transfer', source_id: t.id, user });
     if (t.service_fee) addBalance({ customer_id: t.customer_id, currency, expense: t.service_fee, ref_code: t.ref_code, description: 'ค่าบริการ 服务费', date: t.date, source: 'transfer', source_id: t.id, user });
-    postCash('transfer', t.id, [{ bank_id: t.bank_id, date: t.date, income: t.income, expense: (t.expense || 0) + (t.bank_fee || 0), detail: `${label} ${t.ref_code || ''}` }], user);
+    postCash('transfer', t.id, [{ bank_id: t.bank_id, date: t.date, income: t.income, expense: (t.expense ? paidOut : 0) + (t.bank_fee || 0), detail: `${label} ${t.ref_code || ''}` }], user);
+  }
+  /** Withdrawals in China: the amount includes the service fee. */
+  const transferFeeIncluded = (t: any) => t.region === 'CN' && Number(t.expense) > 0;
+  function checkTransfer(region: string, b: any) {
+    if (region === 'CN' && Number(b.expense) > 0 && Number(b.service_fee || 0) > Number(b.expense))
+      throw new HttpError(400, 'ค่าบริการมากกว่ายอดถอน / 服务费大于提款金额');
   }
   r.get('/transfers/:region', trGuard, (req, res) => {
     const w = ['t.region = ?']; const p: any[] = [req.params.region];
@@ -176,6 +185,7 @@ export function financeRouter() {
     const b = req.body;
     if (!b.customer_id) throw new HttpError(400, 'กรุณาเลือกลูกค้า / Choose a customer');
     if (!Number(b.income) && !Number(b.expense)) throw new HttpError(400, 'กรุณาใส่ยอดเงิน / Enter an amount');
+    checkTransfer(req.params.region, b);
     const id = tx(() => {
       const { id } = run(`INSERT INTO customer_transfers (region, ${trFields.join(',')}, created_by) VALUES (?, ${trFields.map(() => '?').join(',')}, ?)`,
         [req.params.region, ...trFields.map((f) => (b[f] === '' || b[f] === undefined ? (['income', 'expense', 'bank_fee', 'service_fee', 'company_cost'].includes(f) ? 0 : null) : b[f])), req.user.username]);
@@ -190,6 +200,7 @@ export function financeRouter() {
     if (!t) throw new HttpError(404, 'Not found');
     if (t.checked) throw new HttpError(409, 'Already checked — cannot edit');
     const b = { ...t, ...req.body };
+    checkTransfer(t.region, b);
     tx(() => {
       run(`UPDATE customer_transfers SET ${trFields.map((f) => `${f} = ?`).join(',')} WHERE id = ?`, [...trFields.map((f) => b[f] === '' ? null : b[f]), t.id]);
       postTransfer(get('SELECT * FROM customer_transfers WHERE id = ?', [t.id]), req.user.username);

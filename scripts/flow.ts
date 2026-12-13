@@ -272,6 +272,14 @@ export async function runFlow(call: Call, log = (_: string) => {}) {
   const pay2 = await call('/payments', { body: { customer_id: b.id, type: 'topup_cny', pay_from: 'bank', bank_id: kbank.id, amount_check: 1000, payment_date: d, exchange_rate: 5 } });
   await call(`/payments/${pay2.id}/approve`, { body: { force: true } });
   assert.equal((await call('/customers/' + b.id)).balance_cny, 200);
+  // China withdrawal: the amount already includes the service fee (200 → ¥150 incl. ¥10 fee → ¥140 actually sent)
+  const cashCn = await call('/r/banks', { body: { name: 'เงินสด Cash CN', is_thai: 0, is_cash: 1, opening_balance: 1000 } });
+  await call('/transfers/CN', { body: { customer_id: b.id, date: d, expense: 10, service_fee: 11, bank_id: cashCn.id }, expect: 400 });
+  const wd = await call('/transfers/CN', { body: { customer_id: b.id, date: d, expense: 150, service_fee: 10, bank_fee: 2, bank_id: cashCn.id } });
+  assert.equal((await call('/customers/' + b.id)).balance_cny, 50);
+  assert.equal((await call('/bank/total')).banks.find((x: any) => x.id === cashCn.id).balance, 1000 - 140 - 2);
+  await call(`/transfers/CN/${wd.id}`, { method: 'DELETE' });
+  assert.equal((await call('/customers/' + b.id)).balance_cny, 200);
 
   log('expenses, transfers, other income, exchange');
   const et = await call('/r/expense_types', { body: { description: 'ค่าน้ำมัน Fuel', is_thai: 1 } });
