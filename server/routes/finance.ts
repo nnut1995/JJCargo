@@ -30,7 +30,7 @@ export function financeRouter() {
     res.json(all(`${PAYMENT_SELECT} WHERE ${w.join(' AND ')} ORDER BY pi.id DESC LIMIT 2000`, p));
   });
   const payFields = ['customer_id', 'bank_id', 'payment_date', 'inform_date', 'description', 'amount_check', 'remark', 'reference', 'type',
-    'exchange_rate', 'exchange_fee', 'shipment_id', 'pay_from'];
+    'exchange_rate', 'exchange_fee', 'shipment_id', 'pay_from', 'amount_cny'];
   const payValues = (b: any) => payFields.map((f) => (b[f] === '' || b[f] === undefined ? null : b[f]));
   r.post('/payments', needMenu('customer.payment', 'payment.check'), (req, res) => {
     const b = req.body;
@@ -99,8 +99,11 @@ export function financeRouter() {
         }
       }
       const toCny = p.type === 'topup_cny' || p.type === 'goods';
-      if (toCny && !(rate > 0)) throw new HttpError(400, 'Enter the exchange rate');
-      const yuan = toCny ? round2((amount - fee) / rate) : 0;
+      const needCny = toCny || p.pay_from === 'yuan';
+      if (needCny && !(rate > 0)) throw new HttpError(400, 'Enter the exchange rate');
+      // CNY typed by staff (e.g. rounded) wins over amount ÷ rate
+      const typedCny = Number(b.amount_cny !== undefined ? b.amount_cny : p.amount_cny);
+      const yuan = !needCny ? 0 : typedCny > 0 ? round2(typedCny) : round2((amount - fee) / rate);
       if (p.pay_from === 'bank') {
         if (toCny) {
           addBalance({ ...src, customer_id: p.customer_id, currency: 'THB', income: amount, description: `โอนเงินเข้ามา ${p.bank || ''}` });
@@ -121,8 +124,8 @@ export function financeRouter() {
       if (p.type === 'shipping' && p.shipment_id) {
         run('UPDATE shipment_summaries SET paid = 1 WHERE shipment_id = ? AND customer_id = ?', [p.shipment_id, p.customer_id]);
       }
-      run(`UPDATE payment_infos SET status_id = 2, amount_paid = ?, payment_date = ?, exchange_rate = ?, exchange_fee = ?, statement_id = ?,
-        checked_by = ?, checked_at = CURRENT_TIMESTAMP WHERE id = ?`, [amount, date, rate || null, fee || null, statementId, req.user.username, p.id]);
+      run(`UPDATE payment_infos SET status_id = 2, amount_paid = ?, payment_date = ?, exchange_rate = ?, exchange_fee = ?, statement_id = ?, amount_cny = ?,
+        checked_by = ?, checked_at = CURRENT_TIMESTAMP WHERE id = ?`, [amount, date, rate || null, fee || null, statementId, yuan || null, req.user.username, p.id]);
     });
     audit(req.user.username, 'approve', 'payment_infos', p.id, b);
     res.json({ ok: true });
