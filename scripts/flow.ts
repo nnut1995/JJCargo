@@ -272,6 +272,11 @@ export async function runFlow(call: Call, log = (_: string) => {}) {
   const pay2 = await call('/payments', { body: { customer_id: b.id, type: 'topup_cny', pay_from: 'bank', bank_id: kbank.id, amount_check: 1000, payment_date: d, exchange_rate: 5 } });
   await call(`/payments/${pay2.id}/approve`, { body: { force: true } });
   assert.equal((await call('/customers/' + b.id)).balance_cny, 200);
+  // CNY typed by hand (rounded) is what gets credited, not amount ÷ rate
+  const pay3 = await call('/payments', { body: { customer_id: b.id, type: 'topup_cny', pay_from: 'bank', bank_id: kbank.id, amount_check: 1000, payment_date: d, exchange_rate: 5.12, amount_cny: 195 } });
+  await call(`/payments/${pay3.id}/approve`, { body: { force: true } });
+  assert.equal((await call('/customers/' + b.id)).balance_cny, 395);
+  assert.equal((await call('/payments?customer_id=' + b.id)).find((x: any) => x.id === pay3.id).amount_cny, 195);
 
   log('expenses, transfers, other income, exchange');
   const et = await call('/r/expense_types', { body: { description: 'ค่าน้ำมัน Fuel', is_thai: 1 } });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, useApi, useApp, useCan, useT, money, today, monthStart } from '../lib';
 import { Page, Card, Grid, Field, Table, CustomerPick, BankPick, ShipmentPick, DateRange, Badge, Modal, useAction, useAsk } from '../ui';
-import { Check, Plus, RefreshCw } from 'lucide-react';
+import { Check, Plus, RefreshCw, RotateCcw } from 'lucide-react';
 
 export function usePaymentLabels() {
   const t = useT();
@@ -21,13 +21,35 @@ export function usePaymentLabels() {
   };
 }
 
+/** CNY of a THB→CNY notice: (THB − fee) ÷ rate, unless staff typed their own (e.g. rounded). */
+const autoCny = (amount: any, fee: any, rate: any) => Number(rate) > 0 ? Math.round(((Number(amount || 0) - Number(fee || 0)) / Number(rate)) * 100) / 100 : '';
+/** Changing THB / rate / fee drops a typed CNY so it is recalculated. */
+const CNY_INPUTS = ['amount_check', 'amount_paid', 'exchange_rate', 'exchange_fee'];
+const withCnyReset = (o: any, k: string, v: any) => ({ ...o, [k]: v, ...(CNY_INPUTS.includes(k) ? { amount_cny: null } : {}) });
+
+function CnyField({ value, amount, fee, rate, onChange }: { value: any; amount: any; fee: any; rate: any; onChange: (v: any) => void }) {
+  const t = useT();
+  const auto = autoCny(amount, fee, rate);
+  const typed = value !== null && value !== undefined && value !== '';
+  const reset = t('Recalculate', 'คำนวณใหม่', '重新计算');
+  return (
+    <Field label={t('CNY', 'ยอดหยวน', '人民币')}
+      hint={typed ? `${t('From rate', 'ตามเรท', '按汇率')}: ¥ ${auto === '' ? '—' : money(auto)}` : t('auto from rate, can edit', 'คำนวณจากเรท แก้เองได้', '按汇率计算，可修改')}>
+      <span className="row" style={{ flexWrap: 'nowrap' }}>
+        <input type="number" step="any" value={typed ? value : auto} onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)} />
+        {typed && <button type="button" className="small" title={reset} onClick={() => onChange(null)}><RotateCcw size={14} aria-hidden /><span className="sr-only">{reset}</span></button>}
+      </span>
+    </Field>
+  );
+}
+
 export function PaymentForm({ value, onClose, onSaved }: { value: any; onClose: () => void; onSaved: () => void }) {
   const t = useT();
   const L = usePaymentLabels();
   const { lookups } = useApp();
   const [p, setP] = useState<any>(value);
   const { run, busy } = useAction();
-  const set = (k: string) => (e: any) => setP({ ...p, [k]: e.target.value });
+  const set = (k: string) => (e: any) => setP(withCnyReset(p, k, e.target.value));
   const toCny = p.type === 'topup_cny' || p.type === 'goods';
   const save = async () => { if (await run(() => (p.id ? api(`/payments/${p.id}`, { method: 'PUT', body: p }) : api('/payments', { body: p })))) { onSaved(); onClose(); } };
   return (
@@ -48,7 +70,7 @@ export function PaymentForm({ value, onClose, onSaved }: { value: any; onClose: 
         {(toCny || p.pay_from === 'yuan') && <>
           <Field label={t('Exchange rate', 'เรทแลกเงิน', '汇率')} hint={`${t('latest', 'ล่าสุด', '最新')}: ${lookups.rate || '—'}`}><input type="number" step="any" value={p.exchange_rate ?? ''} onChange={set('exchange_rate')} /></Field>
           <Field label={t('Exchange fee (THB)', 'ค่าแลกเงิน', '换钱费')}><input type="number" step="any" value={p.exchange_fee ?? ''} onChange={set('exchange_fee')} /></Field>
-          {Number(p.exchange_rate) > 0 && <Field label="≈ CNY"><b>¥ {money((Number(p.amount_check || 0) - Number(p.exchange_fee || 0)) / Number(p.exchange_rate))}</b></Field>}
+          <CnyField value={p.amount_cny} amount={p.amount_check} fee={p.exchange_fee} rate={p.exchange_rate} onChange={(v) => setP({ ...p, amount_cny: v })} />
         </>}
         <Field label={t('Reference', 'เลขอ้างอิง', '参考')}><input value={p.reference || ''} onChange={set('reference')} /></Field>
         <Field label={t('Detail', 'รายละเอียด', '详情')} wide><input value={p.description || ''} onChange={set('description')} /></Field>
@@ -91,6 +113,7 @@ export function Payments() {
         { key: 'amount_check', label: t('Amount', 'ยอดแจ้ง', '金额'), money: true, sum: true },
         { key: 'amount_paid', label: t('Approved', 'ยอดจริง', '实收'), money: true, sum: true },
         { key: 'exchange_rate', label: t('Rate', 'เรท', '汇率') },
+        { key: 'amount_cny', label: t('CNY', 'หยวน', '人民币'), render: (r) => r.amount_cny != null ? `¥ ${money(r.amount_cny)}` : r.exchange_rate > 0 && (r.type === 'topup_cny' || r.type === 'goods' || r.pay_from === 'yuan') ? `¥ ${money(autoCny(r.amount_paid ?? r.amount_check, r.exchange_fee, r.exchange_rate) as number)}` : '' },
         { key: 'status_id', label: t('Status', 'สถานะ', '状态'), render: (r) => L.status(r.status_id) },
         { key: 'checked_by', label: t('Checked by', 'ตรวจโดย', '校验人') },
         { key: 'x', label: '', render: (r) => r.status_id !== 2 && <button className="link danger" onClick={async (e) => { e.stopPropagation(); if (await ask(t('Delete this item?', 'ต้องการลบรายการนี้?', '你确定要删除吗?'), { danger: true }) && await run(() => api(`/payments/${r.id}`, { method: 'DELETE' }))) reload(); }}>{t('Delete', 'ลบ', '删除')}</button> },
@@ -159,11 +182,12 @@ export function CheckPayments() {
         <Modal open wide title={`${t('Check', 'ตรวจสอบ', '核对')} #${ap.id} · ${ap.customer_code} · ${L.type(ap.type)}`} onClose={() => setAp(null)}
           footer={<><button onClick={() => setAp(null)}>{t('Cancel', 'ยกเลิก', '取消')}</button><button className="primary" disabled={busy} onClick={approve}><Check size={16} aria-hidden /> {t('Approve', 'ผ่าน', '通过')}</button></>}>
           <Grid cols={4}>
-            <Field label={t('Amount received (THB)', 'ยอดเงินจริง', '实收')}><input type="number" step="any" value={ap.amount_paid} onChange={(e) => setAp({ ...ap, amount_paid: e.target.value })} /></Field>
+            <Field label={t('Amount received (THB)', 'ยอดเงินจริง', '实收')}><input type="number" step="any" value={ap.amount_paid} onChange={(e) => setAp(withCnyReset(ap, 'amount_paid', e.target.value))} /></Field>
             <Field label={t('Date', 'วันที่', '日期')}><input type="date" value={ap.payment_date || today()} onChange={(e) => setAp({ ...ap, payment_date: e.target.value })} /></Field>
             {(ap.type === 'topup_cny' || ap.type === 'goods' || ap.pay_from === 'yuan') && <>
-              <Field label={t('Rate', 'เรท', '汇率')}><input type="number" step="any" value={ap.exchange_rate} onChange={(e) => setAp({ ...ap, exchange_rate: e.target.value })} /></Field>
-              <Field label={t('Fee', 'ค่าแลกเงิน', '换钱费')}><input type="number" step="any" value={ap.exchange_fee} onChange={(e) => setAp({ ...ap, exchange_fee: e.target.value })} /></Field>
+              <Field label={t('Rate', 'เรท', '汇率')}><input type="number" step="any" value={ap.exchange_rate} onChange={(e) => setAp(withCnyReset(ap, 'exchange_rate', e.target.value))} /></Field>
+              <Field label={t('Fee', 'ค่าแลกเงิน', '换钱费')}><input type="number" step="any" value={ap.exchange_fee} onChange={(e) => setAp(withCnyReset(ap, 'exchange_fee', e.target.value))} /></Field>
+              <CnyField value={ap.amount_cny} amount={ap.amount_paid} fee={ap.exchange_fee} rate={ap.exchange_rate} onChange={(v) => setAp({ ...ap, amount_cny: v })} />
             </>}
           </Grid>
           {ap.pay_from === 'bank' && (<>
