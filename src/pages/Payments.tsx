@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, useApi, useApp, useCan, useT, money, today, monthStart } from '../lib';
-import { Page, Card, Grid, Field, Table, CustomerPick, BankPick, ShipmentPick, DateRange, Badge, Modal, useAction, useAsk } from '../ui';
+import { Page, Card, Grid, Field, Table, CustomerPick, BankPick, ShipmentMultiPick, DateRange, Badge, Modal, useAction, useAsk } from '../ui';
 import { Check, Plus, RefreshCw, RotateCcw } from 'lucide-react';
 
 export function usePaymentLabels() {
@@ -66,7 +66,8 @@ export function PaymentForm({ value, onClose, onSaved }: { value: any; onClose: 
         {p.pay_from === 'bank' && <Field label={t('Into company account', 'เข้าบัญชี', '到帐户')}><BankPick value={p.bank_id} onChange={(v) => setP({ ...p, bank_id: v })} thai /></Field>}
         <Field label={t('Amount (THB)', 'ยอดเงิน (บาท)', '总额 (泰铢)') + ' *'}><input type="number" step="any" value={p.amount_check ?? ''} onChange={set('amount_check')} /></Field>
         <Field label={t('Transfer date', 'วันที่โอน', '转账日期')}><input type="date" value={p.payment_date || ''} onChange={set('payment_date')} /></Field>
-        {p.type === 'shipping' && <Field label={t('Shipment round', 'รอบขนส่ง', '发货单')}><ShipmentPick value={p.shipment_id} onChange={(v) => setP({ ...p, shipment_id: v })} /></Field>}
+        {p.type === 'shipping' && <Field label={t('Shipment rounds', 'รอบขนส่ง (เลือกได้หลายตู้)', '发货单 (可多选)')} wide>
+          <ShipmentMultiPick value={p.shipment_ids} onChange={(ids) => setP({ ...p, shipment_ids: ids, shipment_id: ids[0] ?? null })} /></Field>}
         {(toCny || p.pay_from === 'yuan') && <>
           <Field label={t('Exchange rate', 'เรทแลกเงิน', '汇率')} hint={`${t('latest', 'ล่าสุด', '最新')}: ${lookups.rate || '—'}`}><input type="number" step="any" value={p.exchange_rate ?? ''} onChange={set('exchange_rate')} /></Field>
           <Field label={t('Exchange fee (THB)', 'ค่าแลกเงิน', '换钱费')}><input type="number" step="any" value={p.exchange_fee ?? ''} onChange={set('exchange_fee')} /></Field>
