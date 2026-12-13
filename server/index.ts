@@ -3,7 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { migrate } from './db.js';
 import { HttpError, requireAuth } from './auth.js';
-import { crudRouter } from './crud.js';
+import { crudRouter, makeAllAccountsCash } from './crud.js';
 import { publicRouter, coreRouter, loadUser } from './routes/core.js';
 import { salesRouter } from './routes/sales.js';
 import { logisticsRouter } from './routes/logistics.js';
@@ -15,6 +15,7 @@ if (!process.env.SESSION_SECRET && process.env.NODE_ENV === 'production') {
 }
 
 migrate();
+makeAllAccountsCash();
 
 export const app = express();
 app.use(express.json({ limit: '5mb' }));

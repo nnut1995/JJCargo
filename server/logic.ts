@@ -48,6 +48,61 @@ export function unpostCash(source: string, sourceId: number) {
   run('DELETE FROM bank_statements WHERE source = ? AND source_id = ?', [source, sourceId]);
 }
 
+export type CashEntry = { bank_id?: number | null; date: string; income?: number; expense?: number; detail: string };
+// Cash lines posted by the finance/sales screens (crud tables have their own `cash` in server/crud.ts).
+export const CASH_ENTRIES: Record<string, { table: string; entries: (r: any) => CashEntry[] }> = {
+  transfer: {
+    table: 'customer_transfers',
+    entries: (t) => {
+      const label = t.region === 'CN' ? (t.income ? '中国来钱 ฝากเงินที่เมืองจีน' : '中国拿钱 ถอนเงินที่เมืองจีน') : (t.income ? 'ฝากเงินที่เมืองไทย' : 'ถอนเงินที่เมืองไทย');
+      return [{ bank_id: t.bank_id, date: t.date, income: t.income, expense: (t.expense || 0) + (t.bank_fee || 0), detail: `${label} ${t.ref_code || ''}` }];
+    },
+  },
+  exchange_item: {
+    table: 'exchange_items',
+    entries: (i) => [i.is_thai
+      ? { bank_id: i.bank_id, date: i.date, expense: Number(i.amount) + Number(i.bank_fee || 0), detail: 'แลกเงินไทย->เป็นเงินจีน' }
+      : { bank_id: i.bank_id, date: i.date, income: Number(i.amount) - Number(i.bank_fee || 0), detail: 'แลกเงินหยวนเข้ามา' }],
+  },
+  // An approved bank payment notice on a cash account (no bank export) becomes its money-in line,
+  // unless it was matched to a line already on the statement.
+  payment: {
+    table: 'payment_infos',
+    entries: (p) => (p.status_id === 2 && p.pay_from === 'bank' && !p.statement_id && p.bank_id
+      ? [{ bank_id: p.bank_id, date: p.payment_date, income: Number(p.amount_paid || 0), detail: `รับโอน แจ้งโอน #${p.id} ${p.reference || ''}`.trim() }]
+      : []),
+  },
+  package_payment: {
+    table: 'package_payments',
+    entries: (pp) => {
+      const code = get<{ code: string }>('SELECT code FROM packages WHERE id = ?', [pp.package_id])?.code || '';
+      return [{ bank_id: pp.bank_id, date: pp.date, expense: Number(pp.amount) + Number(pp.bank_fee || 0), detail: `付款 ${code} (${pp.payment_ref || ''})` }];
+    },
+  },
+};
+
+// When an account is switched to / from "cash", bring its auto-posted lines in line with every screen's records,
+// so movements recorded before the switch show up (or go away). Lines matched to a payment notice are kept.
+export function isCashBank(bankId: number | null | undefined): boolean {
+  return !!bankId && !!get<{ is_cash: number }>('SELECT is_cash FROM banks WHERE id = ?', [bankId])?.is_cash;
+}
+
+export function repostCashForBank(bankId: number, sources: Record<string, { table: string; entries: (r: any) => CashEntry[] }>, user: string) {
+  const bank = get<{ is_cash: number }>('SELECT is_cash FROM banks WHERE id = ?', [bankId]);
+  run('DELETE FROM bank_statements WHERE bank_id = ? AND source IS NOT NULL AND payment_id IS NULL', [bankId]);
+  if (!bank?.is_cash) return;
+  for (const [source, def] of Object.entries(sources)) {
+    for (const row of all<any>(`SELECT * FROM ${def.table}`)) {
+      if (get('SELECT 1 FROM bank_statements WHERE bank_id = ? AND source = ? AND source_id = ?', [bankId, source, row.id])) continue;
+      for (const e of def.entries(row)) {
+        if (Number(e.bank_id) !== bankId) continue;
+        run('INSERT INTO bank_statements (bank_id, date, income, expense, detail, source, source_id, created_by) VALUES (?,?,?,?,?,?,?,?)',
+          [bankId, e.date, round2(e.income || 0), round2(e.expense || 0), e.detail, source, row.id, user]);
+      }
+    }
+  }
+}
+
 export function latestExchangeRate(): number {
   return get<{ rate: number }>('SELECT rate FROM exchange_rates ORDER BY date DESC, id DESC LIMIT 1')?.rate || 0;
 }

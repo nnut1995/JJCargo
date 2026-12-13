@@ -27,9 +27,9 @@ export async function runFlow(call: Call, log = (_: string) => {}) {
 
   log('settings, banks, styles, rate');
   await call('/settings', { method: 'PUT', body: { kilo_rate: '30', cubic_rate: '5000', kilo_rate_yuan: '6', cubic_rate_yuan: '1000', print_text: 'JJ Cargo' } });
-  const kbank = await call('/r/banks', { body: { name: 'KBANK กสิกร', account_name: 'JJ Cargo Co.', account_number: '123-4-56789-0', is_thai: 1, opening_balance: 100000 } });
+  const kbank = await call('/r/banks', { body: { name: 'KBANK กสิกร', account_name: 'JJ Cargo Co.', account_number: '123-4-56789-0', is_thai: 1, is_cash: 0, opening_balance: 100000 } });
   const cashTh = await call('/r/banks', { body: { name: 'เงินสด Cash TH', is_thai: 1, is_cash: 1, opening_balance: 5000 } });
-  const icbc = await call('/r/banks', { body: { name: 'ICBC 工行', account_name: '广州 JJ', account_number: '6222 0000 1111', is_thai: 0, opening_balance: 50000 } });
+  const icbc = await call('/r/banks', { body: { name: 'ICBC 工行', account_name: '广州 JJ', account_number: '6222 0000 1111', is_thai: 0, is_cash: 0, opening_balance: 50000 } });
   const unit = (await call('/r/style_units'))[0];
   const shoes = await call('/r/styles', { body: { zh: '鞋子', th: 'รองเท้า', en: 'Shoes', unit_id: unit.id } });
   const clothes = await call('/r/styles', { body: { zh: '衣服', th: 'เสื้อผ้า', en: 'Clothes', unit_id: unit.id } });
@@ -272,6 +272,15 @@ export async function runFlow(call: Call, log = (_: string) => {}) {
   const pay2 = await call('/payments', { body: { customer_id: b.id, type: 'topup_cny', pay_from: 'bank', bank_id: kbank.id, amount_check: 1000, payment_date: d, exchange_rate: 5 } });
   await call(`/payments/${pay2.id}/approve`, { body: { force: true } });
   assert.equal((await call('/customers/' + b.id)).balance_cny, 200);
+  // accounts default to cash (money entered by hand): a bank-paid notice on one posts its own money-in line, reset removes it
+  const handBank = await call('/r/banks', { body: { name: 'SCB hand-entered', is_thai: 1 } });
+  assert.equal(handBank.is_cash, 1);
+  const pay3 = await call('/payments', { body: { customer_id: b.id, type: 'topup', pay_from: 'bank', bank_id: handBank.id, amount_check: 700, payment_date: d } });
+  await call(`/payments/${pay3.id}/approve`, { body: {} });
+  const handRows = async () => (await call(`/bank/statements?bank_id=${handBank.id}`)).rows;
+  assert.equal((await handRows()).find((x: any) => x.source === 'payment')?.income, 700);
+  await call(`/payments/${pay3.id}/reset`, { method: 'POST' });
+  assert.equal((await handRows()).length, 0);
 
   log('expenses, transfers, other income, exchange');
   const et = await call('/r/expense_types', { body: { description: 'ค่าน้ำมัน Fuel', is_thai: 1 } });
@@ -287,6 +296,16 @@ export async function runFlow(call: Call, log = (_: string) => {}) {
   await call(`/exchanges/${xch.id}/items`, { body: { bank_id: kbank.id, is_thai: 1, amount: 50200 } });
   await call(`/exchanges/${xch.id}/items`, { body: { bank_id: icbc.id, is_thai: 0, amount: 10000 } });
   assert.equal((await call('/exchanges')).find((x: any) => x.id === xch.id).complete, true);
+  // a real bank account gets no auto lines; ticking it as cash later posts past movements (exchange leg) and unticking removes them
+  const icbcBal = async () => (await call('/bank/total')).banks.find((x: any) => x.id === icbc.id).balance;
+  const icbcBefore = await icbcBal();
+  const xLine = async () => (await call(`/bank/statements?bank_id=${icbc.id}`)).rows.find((s: any) => s.source === 'exchange_item');
+  assert.equal(await xLine(), undefined);
+  await call('/r/banks/' + icbc.id, { method: 'PUT', body: { is_cash: 1 } });
+  assert.equal((await xLine())?.income, 10000);
+  await call('/r/banks/' + icbc.id, { method: 'PUT', body: { is_cash: 0 } });
+  assert.equal(await xLine(), undefined);
+  assert.equal(await icbcBal(), icbcBefore);
 
   log('second order still open → unpaid + dashboard');
   const order2 = await call('/orders', { body: { customer_id: b.id, supplier_name: '广州服装', order_date: d, items: [{ product_id: 'TB-2001', style_id: clothes.id, quantity: 5, unit_price: 40 }] } });

@@ -62,7 +62,9 @@ scripts/flow.ts        full business flow through the API with assertions (used 
   Undo = `removeBalanceBySource`.
 - **Bank balance = opening_balance + sum(statement lines).** Real bank lines come from *Import bank statement*.
   Cash accounts (`is_cash=1`) have no export, so `postCash()` writes their lines automatically from expenses,
-  transfers, other income, exchange items and bill payments. Don't auto-post to non-cash accounts — it would double count after import.
+  transfers, other income, exchange items, bill payments and approved bank payment notices with no matched line. Don't auto-post to non-cash accounts — it would double count after import.
+  Since 2026-12-13 every account is cash by default (staff enter all money by hand): new banks get `is_cash=1`, and `makeAllAccountsCash()` switched
+  existing ones once (settings key `accounts_all_cash_v1`). Changing `is_cash` reposts the account's past movements (`repostCashForBank`).
 - **Shipping price** (`logic.packingPrice`): m³ = w×l×h/1e6; customer `calc_type` kilo | cubic | mix (higher of the two);
   per-box `rate_type` kilo|cubic|fixed overrides. Bulk rate on the summary screen: `POST /api/shipments/:id/rates` (`packing_ids` or `customer_ids`; skips sacks, blocked for posted customers). Rates fall back to settings. Posting a summary freezes each box's basis and
   locks weight/size/round edits until undone.
