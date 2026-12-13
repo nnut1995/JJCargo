@@ -420,6 +420,32 @@ export function ShipmentPick({ value, onChange, placeholder }: { value: any; onC
     </select>
   );
 }
+/** Several shipment rounds: searchable picker to add, chips to remove (one transfer can pay several containers). */
+export function ShipmentMultiPick({ value, onChange }: { value: number[] | null | undefined; onChange: (ids: number[]) => void }) {
+  const { lookups } = useApp();
+  const t = useT();
+  const ids = value || [];
+  const [n, setN] = useState(0); // remount the picker after each add so it clears
+  const label = (s: any) => `${s.code} · ${s.date}${s.transport === 'truck' ? ` · ${t('Truck', 'รถ', '陆运')}` : s.transport === 'ship' ? ` · ${t('Ship', 'เรือ', '海运')}` : ''}`;
+  const byId = (id: number) => lookups.shipments.find((s) => s.id === id);
+  const rest = lookups.shipments.filter((s) => !ids.includes(s.id));
+  const remove = t('Remove', 'เอาออก', '移除');
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {ids.length > 0 && <div className="chips">
+        {ids.map((id) => { const s = byId(id); return (
+          <span key={id} className="chip" style={{ padding: '3px 6px 3px 10px', boxShadow: 'none' }}>
+            {s ? label(s) : `#${id}`}
+            <button type="button" className="link" style={{ padding: 2, display: 'inline-flex' }} title={remove} onClick={() => onChange(ids.filter((x) => x !== id))}><X size={14} aria-hidden /><span className="sr-only">{remove}</span></button>
+          </span>
+        ); })}
+      </div>}
+      <Combo key={n} items={rest} value={null} getLabel={label} getSearch={(s: any) => `${s.code} ${s.date}`}
+        placeholder={ids.length ? t('+ add another round', '+ เพิ่มรอบ/ตู้อีก', '+ 再加一个发货单') : t('-- shipment round --', '--เลือกรอบขนส่ง--', '选择发货单')}
+        onChange={(id) => { if (id) { onChange([...ids, Number(id)]); setN(n + 1); } }} />
+    </div>
+  );
+}
 export function StylePick({ value, onChange, canAdd = true }: { value: any; onChange: (id: any) => void; canAdd?: boolean }) {
   const { lookups, reloadLookups } = useApp();
   const { lang } = useLang();

@@ -268,6 +268,29 @@ export async function runFlow(call: Call, log = (_: string) => {}) {
   assert.equal((await call('/customers/' + a.id)).balance_thb, 0);
   const charges = await call('/shipping-charges?summarized=1');
   assert.equal(charges.find((c: any) => c.customer_id === a.id).paid, 1);
+  assert.deepEqual((await call('/payments?customer_id=' + a.id)).find((x: any) => x.id === pay.id).shipment_ids, [ship.id]);
+  // one transfer pays shipping for several rounds: every linked round is marked paid, undo (reject) unmarks all
+  await call(`/shipments/${ship.id}/summary/${a.id}/paid`, { body: { paid: 0 } });
+  const multi = await call('/payments', { body: { customer_id: a.id, type: 'shipping', pay_from: 'bank', bank_id: kbank.id, amount_check: 50, payment_date: d, shipment_ids: [ship.id, ship2.id, ship2.id] } });
+  const mRow = (await call('/payments?customer_id=' + a.id)).find((x: any) => x.id === multi.id);
+  assert.deepEqual([...mRow.shipment_ids].sort(), [ship.id, ship2.id].sort());
+  assert.equal(mRow.shipment_id, ship.id);
+  assert.ok(mRow.shipment_code.includes(','));
+  assert.equal((await call(`/payments?shipment_id=${ship2.id}`)).some((x: any) => x.id === multi.id), true);
+  assert.ok((await call('/payments/check')).find((x: any) => x.id === multi.id).shipment_due.total > 0);
+  const paidOf = async () => (await call(`/shipping-charges?summarized=1&customer_id=${a.id}`)).filter((c: any) => [ship.id, ship2.id].includes(c.shipment_id)).map((c: any) => c.paid);
+  assert.deepEqual(await paidOf(), [0]);
+  await call(`/payments/${multi.id}/approve`, { body: { force: true } });
+  assert.deepEqual(await paidOf(), [1]);
+  await call(`/payments/${multi.id}/reject`, { body: {} });
+  assert.deepEqual(await paidOf(), [0]);
+  assert.equal((await call('/customers/' + a.id)).balance_thb, 0);
+  await call(`/shipments/${ship.id}/summary/${a.id}/paid`, { body: { paid: 1 } });
+  // edit: change the rounds of a pending notice
+  const multi2 = await call('/payments', { body: { customer_id: a.id, type: 'shipping', pay_from: 'bank', bank_id: kbank.id, amount_check: 50, payment_date: d, shipment_ids: [ship.id] } });
+  await call(`/payments/${multi2.id}`, { method: 'PUT', body: { shipment_ids: [ship2.id] } });
+  assert.deepEqual((await call('/payments?customer_id=' + a.id)).find((x: any) => x.id === multi2.id).shipment_ids, [ship2.id]);
+  await call(`/payments/${multi2.id}`, { method: 'DELETE' });
   // a CNY top-up paid in baht
   const pay2 = await call('/payments', { body: { customer_id: b.id, type: 'topup_cny', pay_from: 'bank', bank_id: kbank.id, amount_check: 1000, payment_date: d, exchange_rate: 5 } });
   await call(`/payments/${pay2.id}/approve`, { body: { force: true } });

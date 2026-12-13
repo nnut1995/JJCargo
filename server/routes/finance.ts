@@ -7,14 +7,44 @@ import {
 } from '../logic.js';
 
 const PAYMENT_TYPES = ['topup', 'topup_cny', 'shipping', 'goods'] as const;
-const PAYMENT_SELECT = `SELECT pi.*, c.code AS customer_code, c.firstname, b.name AS bank, s.code AS shipment_code, ps.text AS status
+const PAYMENT_SELECT = `SELECT pi.*, c.code AS customer_code, c.firstname, b.name AS bank, ps.text AS status,
+  (SELECT GROUP_CONCAT(code, ', ') FROM (SELECT s.code FROM payment_shipments x JOIN shipments s ON s.id = x.shipment_id
+    WHERE x.payment_id = pi.id ORDER BY s.date, s.id)) AS shipment_code,
+  (SELECT GROUP_CONCAT(x.shipment_id) FROM payment_shipments x WHERE x.payment_id = pi.id) AS shipment_ids_csv
   FROM payment_infos pi JOIN customers c ON c.id = pi.customer_id LEFT JOIN banks b ON b.id = pi.bank_id
-  LEFT JOIN shipments s ON s.id = pi.shipment_id LEFT JOIN payment_statuses ps ON ps.id = pi.status_id`;
+  LEFT JOIN payment_statuses ps ON ps.id = pi.status_id`;
+/** Turn the csv of linked rounds into shipment_ids: number[]. */
+const withRounds = (p: any) => {
+  if (!p) return p;
+  const { shipment_ids_csv, ...rest } = p;
+  return { ...rest, shipment_ids: shipment_ids_csv ? String(shipment_ids_csv).split(',').map(Number) : [] };
+};
+/** Rounds a payment notice pays (shipping only). */
+const paymentRounds = (paymentId: number): number[] =>
+  all<any>('SELECT shipment_id FROM payment_shipments WHERE payment_id = ?', [paymentId]).map((x) => x.shipment_id);
+/** shipment_ids from the body (array, csv or the old single shipment_id), de-duplicated. */
+function bodyRounds(b: any): number[] | undefined {
+  const raw = b.shipment_ids !== undefined ? b.shipment_ids : b.shipment_id !== undefined ? [b.shipment_id] : undefined;
+  if (raw === undefined) return undefined;
+  const list = (Array.isArray(raw) ? raw : String(raw ?? '').split(',')).map(Number).filter((n) => n > 0);
+  return [...new Set(list)];
+}
+function saveRounds(paymentId: number, ids: number[]) {
+  run('DELETE FROM payment_shipments WHERE payment_id = ?', [paymentId]);
+  for (const sid of ids) {
+    if (!get('SELECT 1 FROM shipments WHERE id = ?', [sid])) throw new HttpError(400, `ไม่พบรอบขนส่ง / Shipment round ${sid} not found`);
+    run('INSERT INTO payment_shipments (payment_id, shipment_id) VALUES (?, ?)', [paymentId, sid]);
+  }
+}
+function setRoundsPaid(p: any, paid: 0 | 1) {
+  if (p.type !== 'shipping') return;
+  for (const sid of paymentRounds(p.id)) run('UPDATE shipment_summaries SET paid = ? WHERE shipment_id = ? AND customer_id = ?', [paid, sid, p.customer_id]);
+}
 
 function undoPayment(p: any) {
   removeBalanceBySource('payment', p.id);
   run('UPDATE bank_statements SET payment_id = NULL WHERE payment_id = ?', [p.id]);
-  if (p.type === 'shipping' && p.shipment_id) run('UPDATE shipment_summaries SET paid = 0 WHERE shipment_id = ? AND customer_id = ?', [p.shipment_id, p.customer_id]);
+  setRoundsPaid(p, 0);
 }
 
 export function financeRouter() {
@@ -27,7 +57,8 @@ export function financeRouter() {
     if (req.query.status_id) { w.push('pi.status_id = ?'); p.push(req.query.status_id); }
     if (req.query.from) { w.push('COALESCE(pi.payment_date, pi.inform_date) >= ?'); p.push(req.query.from); }
     if (req.query.to) { w.push('COALESCE(pi.payment_date, pi.inform_date) <= ?'); p.push(req.query.to); }
-    res.json(all(`${PAYMENT_SELECT} WHERE ${w.join(' AND ')} ORDER BY pi.id DESC LIMIT 2000`, p));
+    if (req.query.shipment_id) { w.push('pi.id IN (SELECT payment_id FROM payment_shipments WHERE shipment_id = ?)'); p.push(req.query.shipment_id); }
+    res.json(all(`${PAYMENT_SELECT} WHERE ${w.join(' AND ')} ORDER BY pi.id DESC LIMIT 2000`, p).map(withRounds));
   });
   const payFields = ['customer_id', 'bank_id', 'payment_date', 'inform_date', 'description', 'amount_check', 'remark', 'reference', 'type',
     'exchange_rate', 'exchange_fee', 'shipment_id', 'pay_from', 'amount_cny'];
@@ -38,8 +69,13 @@ export function financeRouter() {
     if (!PAYMENT_TYPES.includes(b.type)) throw new HttpError(400, 'กรุณาเลือกว่าต้องการทำรายการอะไร / Choose a type');
     if (!(Number(b.amount_check) > 0)) throw new HttpError(400, 'กรุณาใส่ยอดเงิน / Enter an amount');
     if (b.pay_from !== 'balance' && b.pay_from !== 'yuan' && !b.bank_id) throw new HttpError(400, 'กรุณาเลือกช่องทางการโอนเงิน / Choose the bank');
-    const { id } = run(`INSERT INTO payment_infos (${payFields.join(',')}) VALUES (${payFields.map(() => '?').join(',')})`,
-      payValues({ inform_date: today(), pay_from: 'bank', ...b }));
+    const rounds = b.type === 'shipping' ? bodyRounds(b) ?? [] : [];
+    const id = tx(() => {
+      const { id } = run(`INSERT INTO payment_infos (${payFields.join(',')}) VALUES (${payFields.map(() => '?').join(',')})`,
+        payValues({ inform_date: today(), pay_from: 'bank', ...b, shipment_id: rounds[0] ?? null }));
+      saveRounds(id, rounds);
+      return id;
+    });
     audit(req.user.username, 'create', 'payment_infos', id, b);
     res.json({ id });
   });
@@ -47,20 +83,25 @@ export function financeRouter() {
     const p = get<any>('SELECT * FROM payment_infos WHERE id = ?', [req.params.id]);
     if (!p) throw new HttpError(404, 'Not found');
     if (p.status_id === 2) throw new HttpError(409, 'Approved already — reset it first');
-    run(`UPDATE payment_infos SET ${payFields.map((f) => `${f} = ?`).join(',')} WHERE id = ?`, [...payValues({ ...p, ...req.body }), p.id]);
+    const next = { ...p, ...req.body };
+    const rounds = next.type === 'shipping' ? bodyRounds(req.body) ?? paymentRounds(p.id) : [];
+    tx(() => {
+      run(`UPDATE payment_infos SET ${payFields.map((f) => `${f} = ?`).join(',')} WHERE id = ?`, [...payValues({ ...next, shipment_id: rounds[0] ?? null }), p.id]);
+      saveRounds(p.id, rounds);
+    });
     res.json({ ok: true });
   });
   r.delete('/payments/:id', needMenu('customer.payment', 'payment.check'), (req, res) => {
     const p = get<any>('SELECT * FROM payment_infos WHERE id = ?', [req.params.id]);
     if (!p) throw new HttpError(404, 'Not found');
     if (p.status_id === 2) throw new HttpError(409, 'ไม่สามารถลบได้เนื่องจากรายการนี้ได้ตรวจสอบแล้ว / Approved already');
-    run('DELETE FROM payment_infos WHERE id = ?', [p.id]);
+    tx(() => { run('DELETE FROM payment_shipments WHERE payment_id = ?', [p.id]); run('DELETE FROM payment_infos WHERE id = ?', [p.id]); });
     res.json({ ok: true });
   });
 
   // ================= Check payments (CheckPaymentForm): match notices to bank statement lines, then approve.
   r.get('/payments/check', needMenu('payment.check'), (_req, res) => {
-    const pending = all<any>(`${PAYMENT_SELECT} WHERE pi.status_id = 1 ORDER BY pi.id`);
+    const pending = all<any>(`${PAYMENT_SELECT} WHERE pi.status_id = 1 ORDER BY pi.id`).map(withRounds);
     res.json(pending.map((p) => {
       let candidates: any[] = [];
       if (p.bank_id && p.pay_from === 'bank') {
@@ -72,7 +113,8 @@ export function financeRouter() {
       return {
         ...p, candidates,
         balance_thb: customerBalance(p.customer_id, 'THB'), balance_cny: customerBalance(p.customer_id, 'CNY'),
-        shipment_due: p.shipment_id ? get<any>('SELECT total, paid FROM shipment_summaries WHERE shipment_id = ? AND customer_id = ?', [p.shipment_id, p.customer_id]) : null,
+        shipment_due: p.shipment_ids.length ? get<any>(`SELECT SUM(total) AS total, MIN(paid) AS paid, COUNT(*) AS rounds FROM shipment_summaries
+          WHERE customer_id = ? AND shipment_id IN (${p.shipment_ids.map(() => '?').join(',')})`, [p.customer_id, ...p.shipment_ids]) : null,
       };
     }));
   });
@@ -121,9 +163,7 @@ export function financeRouter() {
       } else if (p.pay_from === 'balance' && p.type === 'shipping') {
         if (customerBalance(p.customer_id, 'THB') < 0) throw new HttpError(409, 'ยอดเงินใน balance ไม่พอชำระ / THB balance is negative');
       }
-      if (p.type === 'shipping' && p.shipment_id) {
-        run('UPDATE shipment_summaries SET paid = 1 WHERE shipment_id = ? AND customer_id = ?', [p.shipment_id, p.customer_id]);
-      }
+      setRoundsPaid(p, 1);
       run(`UPDATE payment_infos SET status_id = 2, amount_paid = ?, payment_date = ?, exchange_rate = ?, exchange_fee = ?, statement_id = ?, amount_cny = ?,
         checked_by = ?, checked_at = CURRENT_TIMESTAMP WHERE id = ?`, [amount, date, rate || null, fee || null, statementId, yuan || null, req.user.username, p.id]);
     });
