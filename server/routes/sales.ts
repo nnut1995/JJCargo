@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { all, get, run, tx, audit } from '../db.js';
 import { HttpError, needMenu, canVerify } from '../auth.js';
 import {
-  addBalance, removeBalanceBySource, postCash, unpostCash, customerBalance, orderItemProgress, orderComplete, completeOrderIds, ORDER_COMPLETE_SQL, packageTotals, nextPackageCode, round2, today, type Currency,
+  addBalance, removeBalanceBySource, postCash, unpostCash, CASH_ENTRIES, customerBalance, orderItemProgress, orderComplete, completeOrderIds, ORDER_COMPLETE_SQL, packageTotals, nextPackageCode, round2, today, type Currency,
 } from '../logic.js';
 import { PACKAGE_TOTALS_COLS, packageTotalsOf } from '../logic.js';
 
@@ -369,7 +369,7 @@ export function salesRouter() {
         VALUES (?,?,?,?,?,?,?,?,?)`, [k.id, amount, Number(b.bank_fee || 0), serviceFee, b.date || today(), b.bank_id, ref, finished ? 1 : 0, req.user.username]);
       addBalance({ customer_id: k.customer_id, currency: 'CNY', expense: charge, ref_code: k.code, description: `จ่ายบิล 付款 ${k.code}${serviceFee ? ` (+fee ${serviceFee})` : ''}`,
         date: b.date, source: 'package_payment', source_id: id, user: req.user.username });
-      postCash('package_payment', id, [{ bank_id: b.bank_id, date: b.date || today(), expense: amount + Number(b.bank_fee || 0), detail: `付款 ${k.code} (${ref})` }], req.user.username);
+      postCash('package_payment', id, CASH_ENTRIES.package_payment.entries(get('SELECT * FROM package_payments WHERE id = ?', [id])), req.user.username);
       if (finished) run('UPDATE packages SET is_done_paid = 1 WHERE id = ?', [k.id]);
       return id;
     });

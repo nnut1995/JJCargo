@@ -287,6 +287,16 @@ export async function runFlow(call: Call, log = (_: string) => {}) {
   await call(`/exchanges/${xch.id}/items`, { body: { bank_id: kbank.id, is_thai: 1, amount: 50200 } });
   await call(`/exchanges/${xch.id}/items`, { body: { bank_id: icbc.id, is_thai: 0, amount: 10000 } });
   assert.equal((await call('/exchanges')).find((x: any) => x.id === xch.id).complete, true);
+  // a real bank account gets no auto lines; ticking it as cash later posts past movements (exchange leg) and unticking removes them
+  const icbcBal = async () => (await call('/bank/total')).banks.find((x: any) => x.id === icbc.id).balance;
+  const icbcBefore = await icbcBal();
+  const xLine = async () => (await call(`/bank/statements?bank_id=${icbc.id}`)).rows.find((s: any) => s.source === 'exchange_item');
+  assert.equal(await xLine(), undefined);
+  await call('/r/banks/' + icbc.id, { method: 'PUT', body: { is_cash: 1 } });
+  assert.equal((await xLine())?.income, 10000);
+  await call('/r/banks/' + icbc.id, { method: 'PUT', body: { is_cash: 0 } });
+  assert.equal(await xLine(), undefined);
+  assert.equal(await icbcBal(), icbcBefore);
 
   log('second order still open → unpaid + dashboard');
   const order2 = await call('/orders', { body: { customer_id: b.id, supplier_name: '广州服装', order_date: d, items: [{ product_id: 'TB-2001', style_id: clothes.id, quantity: 5, unit_price: 40 }] } });

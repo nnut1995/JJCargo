@@ -3,7 +3,7 @@
 import { Router } from 'express';
 import { all, get, run, audit } from './db.js';
 import { HttpError, canMenu, canVerify } from './auth.js';
-import { postCash, unpostCash } from './logic.js';
+import { postCash, unpostCash, repostCashForBank, CASH_ENTRIES, type CashEntry } from './logic.js';
 
 type Entry = { bank_id?: number | null; date: string; income?: number; expense?: number; detail: string };
 
@@ -23,6 +23,13 @@ interface Resource {
   bools?: string[];
   cash?: (row: any) => Entry[]; // money movements to post on cash accounts
   validate?: (data: any, row?: any) => void; // extra checks on create (row undefined) / update
+}
+
+// Every source that auto-posts to cash accounts: crud tables with `cash` + the finance/sales screens.
+function cashSources(): Record<string, { table: string; entries: (r: any) => CashEntry[] }> {
+  const out: Record<string, { table: string; entries: (r: any) => CashEntry[] }> = { ...CASH_ENTRIES };
+  for (const def of Object.values(R)) if (def.cash) out[def.table] = { table: def.table, entries: def.cash };
+  return out;
 }
 
 const R: Record<string, Resource> = {
@@ -193,6 +200,7 @@ export function crudRouter() {
     if (cols.length) run(`UPDATE ${def.table} SET ${cols.map((c) => `${c} = ?`).join(',')} WHERE id = ?`, [...cols.map((c) => data[c]), id]);
     if (def.table === 'bank_statements') run('UPDATE bank_statements SET updated_by = ? WHERE id = ?', [req.user.username, id]);
     if (def.cash) postCash(def.table, id, def.cash(get(`SELECT * FROM ${def.table} WHERE id = ?`, [id])), req.user.username);
+    if (def.table === 'banks' && data.is_cash !== undefined && Number(data.is_cash) !== Number(row.is_cash)) repostCashForBank(id, cashSources(), req.user.username);
     audit(req.user.username, 'update', def.table, id, { before: row, after: data });
     res.json(get(`SELECT * FROM ${def.table} WHERE id = ?`, [id]));
   });

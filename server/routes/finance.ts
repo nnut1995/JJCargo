@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { all, get, run, tx, audit } from '../db.js';
 import { HttpError, needMenu, canVerify } from '../auth.js';
 import {
-  addBalance, removeBalanceBySource, customerBalance, bankBalance, packageTotals, postCash, unpostCash, round2, today, type Currency,
+  addBalance, removeBalanceBySource, customerBalance, bankBalance, packageTotals, postCash, unpostCash, CASH_ENTRIES, round2, today, type Currency,
 } from '../logic.js';
 
 const PAYMENT_TYPES = ['topup', 'topup_cny', 'shipping', 'goods'] as const;
@@ -160,7 +160,7 @@ export function financeRouter() {
     if (t.income) addBalance({ customer_id: t.customer_id, currency, income: t.income, ref_code: t.ref_code, description: `${label} ${t.remark || ''}`, date: t.date, source: 'transfer', source_id: t.id, user });
     if (t.expense) addBalance({ customer_id: t.customer_id, currency, expense: t.expense, ref_code: t.ref_code, description: `${label} ${t.remark || ''}`, date: t.date, source: 'transfer', source_id: t.id, user });
     if (t.service_fee) addBalance({ customer_id: t.customer_id, currency, expense: t.service_fee, ref_code: t.ref_code, description: 'ค่าบริการ 服务费', date: t.date, source: 'transfer', source_id: t.id, user });
-    postCash('transfer', t.id, [{ bank_id: t.bank_id, date: t.date, income: t.income, expense: (t.expense || 0) + (t.bank_fee || 0), detail: `${label} ${t.ref_code || ''}` }], user);
+    postCash('transfer', t.id, CASH_ENTRIES.transfer.entries(t), user);
   }
   r.get('/transfers/:region', trGuard, (req, res) => {
     const w = ['t.region = ?']; const p: any[] = [req.params.region];
@@ -307,9 +307,7 @@ export function financeRouter() {
     const isThai = b.is_thai ? 1 : 0;
     const { id } = run('INSERT INTO exchange_items (exchange_id, bank_id, date, amount, bank_fee, is_thai, created_by) VALUES (?,?,?,?,?,?,?)',
       [req.params.id, b.bank_id, b.date || today(), Number(b.amount), Number(b.bank_fee || 0), isThai, req.user.username]);
-    postCash('exchange_item', id, [isThai
-      ? { bank_id: b.bank_id, date: b.date || today(), expense: Number(b.amount) + Number(b.bank_fee || 0), detail: 'แลกเงินไทย->เป็นเงินจีน' }
-      : { bank_id: b.bank_id, date: b.date || today(), income: Number(b.amount) - Number(b.bank_fee || 0), detail: 'แลกเงินหยวนเข้ามา' }], req.user.username);
+    postCash('exchange_item', id, CASH_ENTRIES.exchange_item.entries(get('SELECT * FROM exchange_items WHERE id = ?', [id])), req.user.username);
     res.json({ id });
   });
   r.delete('/exchange-items/:id', needMenu('exchange'), (req, res) => {

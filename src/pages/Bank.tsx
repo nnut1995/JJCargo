@@ -49,6 +49,11 @@ export function BankStatements() {
           <Stat label={t('Currency', 'หน่วยเงิน', '币种')} value={data.bank.is_thai ? 'THB' : 'CNY'} />
         </div>
       )}
+      {data?.bank && !data.bank.is_cash && (
+        <p className="muted">{t('Bank account: lines come from Import bank statement. Exchanges, deposits/withdrawals, expenses and bill payments post here automatically only on accounts ticked "Cash" (Bank accounts screen).',
+          'บัญชีธนาคาร: รายการมาจาก "ดึงยอดธนาคาร" เท่านั้น แลกเงิน ฝาก/ถอน ค่าใช้จ่าย และจ่ายบิล จะลงที่นี่อัตโนมัติเฉพาะบัญชีที่ติ๊ก "เงินสด" (หน้าข้อมูลบัญชีธนาคาร)',
+          '银行帐户: 流水来自"拉银行余额"。换钱、存取款、费用和付款只会自动记入勾选"现金"的帐户')}</p>
+      )}
       <Table rows={data?.rows} columns={[...cols, { key: 'x', label: '', render: (r: any) => !r.payment_id && !r.source && can.verify('bank_statement') && <span className="row" onClick={(e) => e.stopPropagation()}>
         <button className="link" onClick={() => setEdit({ ...r, kind: r.income ? 'in' : 'out', amount: r.income || r.expense })}>{t('Edit', 'แก้ไข', '修改')}</button>
         <button className="link danger" onClick={async () => { if (await ask(t('Delete this item?', 'ต้องการลบรายการนี้?', '你确定要删除吗?'), { danger: true }) && await run(() => api(`/r/bank_statements/${r.id}`, { method: 'DELETE' }))) reload(); }}>{t('Delete', 'ลบ', '删除')}</button></span> }]} />
@@ -246,7 +251,7 @@ export function BankAccounts() {
         { key: 'opening_balance', label: t('Opening balance', 'ยอดเริ่ม', '期初余额'), type: 'number', default: 0 },
         { key: 'is_thai', label: t('Account currency', 'บัญชีไทย หรือ จีน', '帐户币种'), type: 'radio', required: true,
           options: [{ value: 1, label: t('Thai (THB)', 'บัญชีไทย (บาท)', '泰国 (泰铢)') }, { value: 0, label: t('China (CNY)', 'บัญชีจีน (หยวน)', '中国 (人民币)') }] },
-        { key: 'is_cash', label: t('Cash box (no bank statement)', 'เงินสด', '现金'), type: 'bool', default: 0 },
+        { key: 'is_cash', label: t('Cash box (no bank statement): every screen posts to it', 'เงินสด (ไม่มี statement ให้ดึง ระบบลงรายการเดินบัญชีให้อัตโนมัติ)', '现金 (自动记流水)'), type: 'bool', default: 0 },
         { key: 'customer_visible', label: t('Customers can see it', 'ให้ลูกค้าเห็น', '客户可见'), type: 'bool', default: 0 },
         { key: 'is_active', label: t('Active', 'เปิดใช้งาน', '启用'), type: 'bool', default: 1 },
       ]}
