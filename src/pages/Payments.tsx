@@ -172,8 +172,10 @@ export function CheckPayments() {
               { key: 'sel', label: '', render: (s) => <input type="radio" readOnly checked={s.id === ap.statement_id} /> },
               { key: 'date', label: t('Date', 'วันที่', '日期') }, { key: 'bank', label: t('Account', 'บัญชี', '帐户') },
               { key: 'income', label: t('In', 'เข้า', '收入'), money: true }, { key: 'bank_detail', label: t('Bank detail', 'รายละเอียด', '详情') },
-            ]} empty={t('No bank line with this amount ±3 days. Import the statement first, or approve without a bank line.', 'ไม่พบยอดในธนาคาร กรุณาดึงยอดธนาคารก่อน', '找不到银行流水')} />
-            <label className="row" style={{ marginTop: 8 }}><input type="checkbox" checked={!!ap.force} onChange={(e) => setAp({ ...ap, force: e.target.checked, statement_id: e.target.checked ? null : ap.statement_id })} /> {t('Approve without a bank line', 'อนุมัติโดยไม่ผูกกับรายการธนาคาร', '无银行流水通过')}</label>
+            ]} empty={ap.bank_is_cash
+              ? t('No line picked: approving adds the money-in line to this account’s statement.', 'ไม่ต้องเลือก: กดผ่านแล้วระบบลงยอดเข้าในรายการเดินบัญชีของบัญชีนี้ให้', '无需选择：通过后自动记入该帐户流水')
+              : t('No bank line with this amount ±3 days. Import the statement first, or approve without a bank line.', 'ไม่พบยอดในธนาคาร กรุณาดึงยอดธนาคารก่อน', '找不到银行流水')} />
+            {!ap.bank_is_cash && <label className="row" style={{ marginTop: 8 }}><input type="checkbox" checked={!!ap.force} onChange={(e) => setAp({ ...ap, force: e.target.checked, statement_id: e.target.checked ? null : ap.statement_id })} /> {t('Approve without a bank line', 'อนุมัติโดยไม่ผูกกับรายการธนาคาร', '无银行流水通过')}</label>}
           </>)}
         </Modal>
       )}

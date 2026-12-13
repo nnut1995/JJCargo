@@ -64,6 +64,14 @@ export const CASH_ENTRIES: Record<string, { table: string; entries: (r: any) => 
       ? { bank_id: i.bank_id, date: i.date, expense: Number(i.amount) + Number(i.bank_fee || 0), detail: 'แลกเงินไทย->เป็นเงินจีน' }
       : { bank_id: i.bank_id, date: i.date, income: Number(i.amount) - Number(i.bank_fee || 0), detail: 'แลกเงินหยวนเข้ามา' }],
   },
+  // An approved bank payment notice on a cash account (no bank export) becomes its money-in line,
+  // unless it was matched to a line already on the statement.
+  payment: {
+    table: 'payment_infos',
+    entries: (p) => (p.status_id === 2 && p.pay_from === 'bank' && !p.statement_id && p.bank_id
+      ? [{ bank_id: p.bank_id, date: p.payment_date, income: Number(p.amount_paid || 0), detail: `รับโอน แจ้งโอน #${p.id} ${p.reference || ''}`.trim() }]
+      : []),
+  },
   package_payment: {
     table: 'package_payments',
     entries: (pp) => {
@@ -75,6 +83,10 @@ export const CASH_ENTRIES: Record<string, { table: string; entries: (r: any) => 
 
 // When an account is switched to / from "cash", bring its auto-posted lines in line with every screen's records,
 // so movements recorded before the switch show up (or go away). Lines matched to a payment notice are kept.
+export function isCashBank(bankId: number | null | undefined): boolean {
+  return !!bankId && !!get<{ is_cash: number }>('SELECT is_cash FROM banks WHERE id = ?', [bankId])?.is_cash;
+}
+
 export function repostCashForBank(bankId: number, sources: Record<string, { table: string; entries: (r: any) => CashEntry[] }>, user: string) {
   const bank = get<{ is_cash: number }>('SELECT is_cash FROM banks WHERE id = ?', [bankId]);
   run('DELETE FROM bank_statements WHERE bank_id = ? AND source IS NOT NULL AND payment_id IS NULL', [bankId]);

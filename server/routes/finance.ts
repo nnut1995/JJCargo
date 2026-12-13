@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { all, get, run, tx, audit } from '../db.js';
 import { HttpError, needMenu, canVerify } from '../auth.js';
 import {
-  addBalance, removeBalanceBySource, customerBalance, bankBalance, packageTotals, postCash, unpostCash, CASH_ENTRIES, round2, today, type Currency,
+  addBalance, removeBalanceBySource, customerBalance, bankBalance, packageTotals, postCash, unpostCash, CASH_ENTRIES, isCashBank, round2, today, type Currency,
 } from '../logic.js';
 
 const PAYMENT_TYPES = ['topup', 'topup_cny', 'shipping', 'goods'] as const;
@@ -13,6 +13,7 @@ const PAYMENT_SELECT = `SELECT pi.*, c.code AS customer_code, c.firstname, b.nam
 
 function undoPayment(p: any) {
   removeBalanceBySource('payment', p.id);
+  unpostCash('payment', p.id);
   run('UPDATE bank_statements SET payment_id = NULL WHERE payment_id = ?', [p.id]);
   if (p.type === 'shipping' && p.shipment_id) run('UPDATE shipment_summaries SET paid = 0 WHERE shipment_id = ? AND customer_id = ?', [p.shipment_id, p.customer_id]);
 }
@@ -66,11 +67,11 @@ export function financeRouter() {
       if (p.bank_id && p.pay_from === 'bank') {
         const d = p.payment_date || p.inform_date || today();
         candidates = all(`SELECT s.*, b.name AS bank FROM bank_statements s JOIN banks b ON b.id = s.bank_id
-          WHERE s.bank_id = ? AND s.payment_id IS NULL AND ABS(s.income - ?) < 0.01 AND s.date BETWEEN date(?, '-3 day') AND date(?, '+3 day')
+          WHERE s.bank_id = ? AND s.payment_id IS NULL AND s.source IS NULL AND ABS(s.income - ?) < 0.01 AND s.date BETWEEN date(?, '-3 day') AND date(?, '+3 day')
           ORDER BY ABS(julianday(s.date) - julianday(?)) LIMIT 5`, [p.bank_id, p.amount_check, d, d, d]);
       }
       return {
-        ...p, candidates,
+        ...p, candidates, bank_is_cash: isCashBank(p.bank_id) ? 1 : 0,
         balance_thb: customerBalance(p.customer_id, 'THB'), balance_cny: customerBalance(p.customer_id, 'CNY'),
         shipment_due: p.shipment_id ? get<any>('SELECT total, paid FROM shipment_summaries WHERE shipment_id = ? AND customer_id = ?', [p.shipment_id, p.customer_id]) : null,
       };
@@ -94,7 +95,7 @@ export function financeRouter() {
           const s = get<any>('SELECT * FROM bank_statements WHERE id = ?', [statementId]);
           if (!s || s.payment_id) throw new HttpError(409, 'Statement line is already matched');
           run('UPDATE bank_statements SET payment_id = ? WHERE id = ?', [p.id, statementId]);
-        } else if (!b.force) {
+        } else if (!b.force && !isCashBank(p.bank_id)) {
           throw new HttpError(409, 'หาไม่เจอ ! No matching bank line — pick one or tick "approve without bank line"');
         }
       }
@@ -123,6 +124,7 @@ export function financeRouter() {
       }
       run(`UPDATE payment_infos SET status_id = 2, amount_paid = ?, payment_date = ?, exchange_rate = ?, exchange_fee = ?, statement_id = ?,
         checked_by = ?, checked_at = CURRENT_TIMESTAMP WHERE id = ?`, [amount, date, rate || null, fee || null, statementId, req.user.username, p.id]);
+      postCash('payment', p.id, CASH_ENTRIES.payment.entries(get('SELECT * FROM payment_infos WHERE id = ?', [p.id])), req.user.username);
     });
     audit(req.user.username, 'approve', 'payment_infos', p.id, b);
     res.json({ ok: true });

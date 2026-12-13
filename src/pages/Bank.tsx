@@ -144,6 +144,7 @@ function guessMapping(rows: string[][]): Mapping {
 
 export function BankImport() {
   const t = useT();
+  const { lookups } = useApp();
   const [bank, setBank] = useState<any>(null);
   const [text, setText] = useState('');
   const [skip, setSkip] = useState(0);
@@ -181,6 +182,11 @@ export function BankImport() {
           <Field label={t('Or load a file', 'หรือเลือกไฟล์', '或选择文件')}><input type="file" accept=".csv,.txt,.tsv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { setText(await f.text()); setMap(null); } }} /></Field>
           <Field label={t('Paste here', 'วางข้อมูล', '粘贴')} wide><textarea rows={8} value={text} onChange={(e) => { setText(e.target.value); setMap(null); setResult(null); }} /></Field>
         </Grid>
+        {!!lookups.banks.find((b) => String(b.id) === String(bank))?.is_cash && (
+          <p><Badge tone="warn">!</Badge> {t('This account is a cash account: every screen already posts to it. Importing a bank export as well will count the money twice.',
+            'บัญชีนี้เป็น "เงินสด" ระบบลงรายการเดินบัญชีให้จากทุกหน้าอยู่แล้ว ถ้าดึงยอดธนาคารซ้ำอีกจะนับเงินซ้ำ',
+            '此帐户为"现金"，各页面已自动记流水，再导入银行流水会重复计算')}</p>
+        )}
         {result && <p><Badge tone="good">{result.added} {t('added', 'เพิ่มแล้ว', '已添加')}</Badge> <Badge>{result.skipped} {t('skipped', 'ข้าม', '跳过')}</Badge></p>}
       </Card>
       {raw.length > 0 && m && (
@@ -251,7 +257,7 @@ export function BankAccounts() {
         { key: 'opening_balance', label: t('Opening balance', 'ยอดเริ่ม', '期初余额'), type: 'number', default: 0 },
         { key: 'is_thai', label: t('Account currency', 'บัญชีไทย หรือ จีน', '帐户币种'), type: 'radio', required: true,
           options: [{ value: 1, label: t('Thai (THB)', 'บัญชีไทย (บาท)', '泰国 (泰铢)') }, { value: 0, label: t('China (CNY)', 'บัญชีจีน (หยวน)', '中国 (人民币)') }] },
-        { key: 'is_cash', label: t('Cash box (no bank statement): every screen posts to it', 'เงินสด (ไม่มี statement ให้ดึง ระบบลงรายการเดินบัญชีให้อัตโนมัติ)', '现金 (自动记流水)'), type: 'bool', default: 0 },
+        { key: 'is_cash', label: t('Cash box (no bank statement): every screen posts to it', 'เงินสด (ไม่มี statement ให้ดึง ระบบลงรายการเดินบัญชีให้อัตโนมัติ)', '现金 (自动记流水)'), type: 'bool', default: 1 },
         { key: 'customer_visible', label: t('Customers can see it', 'ให้ลูกค้าเห็น', '客户可见'), type: 'bool', default: 0 },
         { key: 'is_active', label: t('Active', 'เปิดใช้งาน', '启用'), type: 'bool', default: 1 },
       ]}
