@@ -38,7 +38,7 @@ export function Transfers() {
           <CheckedFilter value={q.checked} onChange={(v) => setQ({ ...q, checked: v })} />
         </Grid>
       </Card>
-      <Table rows={data} onRow={(r) => !r.checked && setEdit({ ...r, kind: r.income ? 'in' : 'out', amount: r.income || r.expense })}
+      <Table rows={cn ? data?.map((r) => ({ ...r, sent: r.expense ? r.expense - (r.service_fee || 0) : null })) : data} onRow={(r) => !r.checked && setEdit({ ...r, kind: r.income ? 'in' : 'out', amount: r.income || r.expense })}
         selectable={(r) => !r.checked} selected={sel} onSelect={setSel} columns={[
           { key: 'date', label: t('Date', 'วันที่', '日期') },
           { key: 'customer_code', label: 'CODE' },
@@ -47,6 +47,7 @@ export function Transfers() {
           { key: 'expense', label: `${t('Withdraw', 'ถอน', '提款')} ${cur}`, money: true, sum: true },
           { key: 'bank_fee', label: t('Bank fee', 'ค่าธรรมเนียม', '手续费'), money: true, sum: true },
           { key: 'service_fee', label: t('Service fee', 'ค่าบริการ', '服务费'), money: true, sum: true },
+          ...(cn ? [{ key: 'sent', label: `${t('Actually sent', 'โอนจริง', '实际转出')} ${cur}`, money: true, sum: true }] : []),
           { key: 'bank', label: t('Account', 'บัญชี', '帐户') },
           { key: 'remark', label: t('Remark', 'หมายเหตุ', '备注') },
           { key: 'checked', label: t('Checked', 'ตรวจ', '校验'), render: (r) => r.checked ? <Badge tone="good"><Check size={12} aria-hidden /> {r.checked_by}</Badge> : <Badge tone="warn">—</Badge> },
@@ -64,7 +65,9 @@ export function Transfers() {
                 <label><input type="radio" checked={edit.kind === 'out'} onChange={() => setEdit({ ...edit, kind: 'out' })} /> {cn ? '中国拿钱 ' : ''}{t('Withdraw', 'ถอนเงิน', '提款')}</label>
               </div>
             </Field>
-            <Field label={`${t('Amount', 'ยอดเงิน', '总额')} ${cur}`}><input type="number" step="any" value={edit.amount} onChange={(e) => setEdit({ ...edit, amount: e.target.value })} /></Field>
+            <Field label={`${t('Amount', 'ยอดเงิน', '总额')} ${cur}`} hint={cn && edit.kind === 'out' && Number(edit.amount) > 0
+              ? `${t('Incl. service fee · actually sent', 'รวมค่าบริการแล้ว · โอนจริง', '含服务费 · 实际转出')} ${cur}${money(Number(edit.amount) - Number(edit.service_fee || 0))}`
+              : undefined}><input type="number" step="any" value={edit.amount} onChange={(e) => setEdit({ ...edit, amount: e.target.value })} /></Field>
             <Field label={t('Company account / cash', 'บัญชี', '帐户')}><BankPick value={edit.bank_id} onChange={(v) => setEdit({ ...edit, bank_id: v })} thai={!cn} /></Field>
             <Field label={t('Reference', 'อ้างอิง', '参考')}><input value={edit.ref_code || ''} onChange={(e) => setEdit({ ...edit, ref_code: e.target.value })} /></Field>
             <Field label={t('Bank fee (company pays)', 'ค่าธรรมเนียมธนาคาร', '手续费')}><input type="number" step="any" value={edit.bank_fee} onChange={(e) => setEdit({ ...edit, bank_fee: e.target.value })} /></Field>

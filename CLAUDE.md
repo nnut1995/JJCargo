@@ -67,6 +67,7 @@ scripts/flow.ts        full business flow through the API with assertions (used 
   per-box `rate_type` kilo|cubic|fixed overrides. Bulk rate on the summary screen: `POST /api/shipments/:id/rates` (`packing_ids` or `customer_ids`; skips sacks, blocked for posted customers). Rates fall back to settings. Posting a summary freezes each box's basis and
   locks weight/size/round edits until undone.
 - **Checked records** (`checked=1`) can't be edited or deleted; who may check what is `verify_items` (admins may check all).
+- China withdrawal (`customer_transfers` CN, `expense`): the amount typed **includes** the service fee. Customer is charged `expense` in total (withdraw line `expense − service_fee` + fee line); the account pays out `expense − service_fee + bank_fee`. Deposits and Thai transfers are unchanged.
 - Supplier bill payment deducts the customer's **CNY** balance by amount + service fee; blocked if balance + credit_limit is short.
 - Payment approval: `topup` → THB credit; `topup_cny`/`goods` → THB in, THB out, CNY in at the given rate; `shipping` → THB credit + marks the round's summary paid.
 
