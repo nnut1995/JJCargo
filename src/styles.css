@@ -503,3 +503,8 @@ kbd.on-primary { background: rgba(255,255,255,0.18); color: inherit; border-colo
 .doc tbody tr:hover td { background: transparent; }
 .order-bills { margin-top: 18px; }
 .order-bills h3 { margin: 0 0 8px; }
+
+/* exchange detail: THB out | CNY in on one row */
+table.legs th, table.legs td { padding: 8px 8px; }
+table.legs td.x { padding: 0 4px 0 0; width: 1%; }
+table.legs .fee { font-size: 0.78rem; white-space: normal; }

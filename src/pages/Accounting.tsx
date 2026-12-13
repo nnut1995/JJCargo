@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, useApi, useApp, useCan, useT, money, today, monthStart } from '../lib';
-import { Page, Card, Grid, Field, Table, CustomerPick, BankPick, DateRange, CheckedFilter, Badge, Modal, Stat, Tabs, useAction, useAsk } from '../ui';
+import { Page, Card, Grid, Field, Table, CustomerPick, BankPick, DateRange, CheckedFilter, Badge, Modal, Stat, Tabs, Empty, Bi, useAction, useAsk } from '../ui';
 import { Check, Plus, X } from 'lucide-react';
 import { CrudPage } from './Crud';
 
@@ -192,7 +192,7 @@ export function Exchange() {
             </Grid>
           </Card>
           <Card><Grid cols={4}><DateRange from={q.from} to={q.to} onChange={(from, to) => setQ({ ...q, from, to })} /><CheckedFilter value={q.checked} onChange={(v) => setQ({ ...q, checked: v })} /></Grid></Card>
-          <div className="split">
+          <div className="split" style={{ gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 3fr)' }}>
             <Table rows={list.data} onRow={(r) => setCur(r.id)} rowClass={(r) => (r.id === cur ? 'on' : '')} selectable={(r) => !r.checked} selected={sel} onSelect={setSel} columns={[
               { key: 'date', label: t('Date', 'วันที่', '日期') }, { key: 'rate', label: t('Rate', 'เรท', '汇率'), align: 'right' },
               { key: 'yuan_amount', label: '¥', money: true, sum: true }, { key: 'baht_amount', label: '฿', money: true, sum: true },
@@ -204,12 +204,7 @@ export function Exchange() {
                   <button onClick={() => setItem({ is_thai: 1, date: today(), amount: '', bank_fee: 0 })}><Plus size={16} aria-hidden /> {t('Baht paid', 'เพิ่มเงินไทย', '泰铢')}</button>
                   <button onClick={() => setItem({ is_thai: 0, date: today(), amount: '', bank_fee: 0 })}><Plus size={16} aria-hidden /> {t('Yuan received', 'เพิ่มเงินจีน', '人民币')}</button>
                   <button className="danger" onClick={async () => { if (await ask(t('Delete this item?', 'ต้องการลบรายการนี้?', '你确定要删除吗?'), { danger: true }) && await run(() => api(`/exchanges/${cur}`, { method: 'DELETE' }))) { setCur(null); list.reload(); } }}>{t('Delete', 'ลบ', '删除')}</button></>}>
-                <Table rows={detail.data.items} columns={[
-                  { key: 'is_thai', label: '', render: (r) => r.is_thai ? '฿ ' + t('out', 'ออก', '出') : '¥ ' + t('in', 'เข้า', '入') },
-                  { key: 'date', label: t('Date', 'วันที่', '日期') }, { key: 'bank', label: t('Account', 'บัญชี', '帐户') },
-                  { key: 'amount', label: t('Amount', 'ยอด', '总额'), money: true }, { key: 'bank_fee', label: t('Fee', 'ค่าธรรมเนียม', '手续费'), money: true },
-                  { key: 'x', label: '', render: (r) => !detail.data.checked && <button className="link danger" onClick={async () => { if (await run(() => api(`/exchange-items/${r.id}`, { method: 'DELETE' }))) refresh(); }}><X size={16} aria-hidden /><span className="sr-only">Remove</span></button> },
-                ]} />
+                <ExchangeLegs items={detail.data.items} locked={!!detail.data.checked} onRemove={async (id) => { if (await run(() => api(`/exchange-items/${id}`, { method: 'DELETE' }))) refresh(); }} />
               </Card>
             )}
           </div>
@@ -227,6 +222,53 @@ export function Exchange() {
         </Page>
       )}
     </>
+  );
+}
+
+/** Exchange legs side by side: THB paid out on the left, CNY received on the right, paired in date order (blank where one side has more lines). */
+function ExchangeLegs({ items, locked, onRemove }: { items: any[]; locked: boolean; onRemove: (id: number) => void }) {
+  const t = useT();
+  const byDate = (a: any, b: any) => String(a.date).localeCompare(String(b.date)) || a.id - b.id;
+  const thb = items.filter((i) => i.is_thai).sort(byDate);
+  const cny = items.filter((i) => !i.is_thai).sort(byDate);
+  const n = Math.max(thb.length, cny.length);
+  const total = (l: any[], k: string) => l.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+  const sub = [t('Date', 'วันที่', '日期'), t('Account', 'บัญชี', '帐户'), t('Amount', 'ยอด', '总额')];
+  const fee = (v: number) => Number(v) ? <div className="muted fee">{t('Fee', 'ค่าธรรมเนียม', '手续费')} {money(v)}</div> : null;
+  const sep = { borderLeft: '2px solid var(--line-strong)' };
+  const leg = (r: any, first: boolean) => r ? <>
+    <td style={first ? sep : undefined}>{r.date}</td><td>{r.bank}</td>
+    <td className="num" style={{ textAlign: 'right' }}>{money(r.amount)}{fee(r.bank_fee)}</td>
+    <td className="x">{!locked && <button className="link danger" onClick={() => onRemove(r.id)}><X size={16} aria-hidden /><span className="sr-only">Remove</span></button>}</td>
+  </> : <><td style={first ? sep : undefined} /><td /><td /><td /></>;
+  return (
+    <div className="table-wrap">
+      <table className="legs">
+        <thead>
+          <tr>
+            <th colSpan={4} style={{ textAlign: 'center' }}>฿ <Bi>{t('Baht paid out', 'เงินไทย (ออก)', '泰铢 (出)')}</Bi></th>
+            <th colSpan={4} style={{ ...sep, textAlign: 'center' }}>¥ <Bi>{t('Yuan received', 'หยวน (เข้า)', '人民币 (入)')}</Bi></th>
+          </tr>
+          <tr>
+            {[0, 1].map((side) => sub.map((l, i) => <th key={`${side}${i}`} style={{ ...(side && !i ? sep : {}), textAlign: i === 2 ? 'right' : undefined }}><Bi>{l}</Bi></th>).concat(<th key={`${side}x`} />))}
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: n }, (_, i) => <tr key={i}>{leg(thb[i], false)}{leg(cny[i], true)}</tr>)}
+          {!n && <tr><td colSpan={8}><Empty /></td></tr>}
+        </tbody>
+        {n > 0 && (
+          <tfoot>
+            <tr>
+              <td colSpan={2}><span className="muted">{t('Total', 'รวม', '合计')}</span></td>
+              <td className="num" style={{ textAlign: 'right' }}>{money(total(thb, 'amount'))}{fee(total(thb, 'bank_fee'))}</td><td />
+              <td colSpan={2} style={sep} />
+              <td className="num" style={{ textAlign: 'right' }}>{money(total(cny, 'amount'))}{fee(total(cny, 'bank_fee'))}</td><td />
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </div>
   );
 }
 
