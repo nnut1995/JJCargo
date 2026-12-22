@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, useApi, useApp, useCan, useLang, useT, money, pick, today, monthStart } from '../lib';
-import { Page, Card, Grid, Field, Table, CustomerPick, DateRange, Badge, Modal, PrintModal, Combo, useAction, useAsk, Bi } from '../ui';
+import { Page, Card, Grid, Field, Table, CustomerPick, DateRange, Badge, Modal, PrintModal, PAPER_9_5x11, Combo, useAction, useAsk, Bi } from '../ui';
 import { Pencil, Printer, Plus, X } from 'lucide-react';
 import { SearchBox } from './Orders';
 
@@ -293,7 +293,7 @@ export function PackageView() {
           </Grid>
         </Modal>
       )}
-      <PrintModal open={print} onClose={closePrint} title={t('Print bill', 'ปริ้นบิล', '打印')}><BillDoc k={k} /></PrintModal>
+      <PrintModal open={print} onClose={closePrint} page={PAPER_9_5x11} title={t('Print bill', 'ปริ้นบิล', '打印')}><BillDoc k={k} /></PrintModal>
     </Page>
   );
 }

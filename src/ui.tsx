@@ -495,11 +495,15 @@ export function Barcode({ value, height = 50 }: { value: string; height?: number
   }, [value, height]);
   return <svg ref={ref} />;
 }
-export function PrintModal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode }) {
+/** Continuous-form paper (9.5 x 11 in) used for supplier bills and goods receipts. */
+export const PAPER_9_5x11 = '9.5in 11in';
+/** `page` = CSS @page size for this print (e.g. PAPER_9_5x11); left out = the printer's default paper. */
+export function PrintModal({ open, onClose, title, children, page }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; page?: string }) {
   const t = useT();
   return (
     <Modal open={open} onClose={onClose} title={title} wide
       footer={<><button onClick={onClose}>{t('Close', 'ปิด', '关闭')}</button><button className="primary" onClick={() => window.print()}><Printer size={16} aria-hidden /> {t('Print', 'ปริ้น', '打印')}</button></>}>
+      {open && page && <style>{`@page { size: ${page}; margin: 8mm; }`}</style>}
       <div className="print-area">{children}</div>
     </Modal>
   );

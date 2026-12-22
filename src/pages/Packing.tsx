@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { api, useApi, useApp, useCan, useLang, useT, pick, cbm, money } from '../lib';
-import { Page, Card, Grid, Field, Table, CustomerPick, ShipmentPick, StylePick, Badge, Modal, PrintModal, Barcode, Tabs, useAction, useAsk, useToast, Bi } from '../ui';
+import { Page, Card, Grid, Field, Table, CustomerPick, ShipmentPick, StylePick, Badge, Modal, PrintModal, PAPER_9_5x11, Barcode, Tabs, useAction, useAsk, useToast, Bi } from '../ui';
 import { Printer, ReceiptText, Plus, X, PackagePlus, PackageOpen, FileSpreadsheet, ArrowLeft, Combine, Ungroup } from 'lucide-react';
 
 // One reference per box for lists: order no. first, then tracking, then the reference id (yyyymmnnnn).
@@ -155,7 +155,7 @@ export function PackPrint({ packings, onClose, start = 'labels' }: { packings: a
   const [tab, setTab] = useState<string>(start);
   useEffect(() => setTab(start), [packings, start]);
   return (
-    <PrintModal open={!!packings} onClose={onClose} title={t('Print', 'ปริ้น', '打印')}>
+    <PrintModal open={!!packings} onClose={onClose} page={tab === 'receipt' ? PAPER_9_5x11 : undefined} title={t('Print', 'ปริ้น', '打印')}>
       <div className="no-print"><Tabs value={tab} onChange={setTab} tabs={[
         { key: 'labels', label: `${t('Box labels', 'ป้ายติดกล่อง', '标签')} (${packings?.length || 0})` },
         { key: 'receipt', label: t('Goods receipt', 'ใบรับของ', '收货单') },
