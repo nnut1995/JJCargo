@@ -419,6 +419,18 @@ details.more[open] > summary { margin-bottom: 14px; }
   .print-area .no-print { display: none !important; }
   .modal-back { background: none; position: static; padding: 0; animation: none; }
   .modal { box-shadow: none; animation: none; }
+  /* Take the rest of the app out of the layout (not just hide it), so the hidden page
+     doesn't add blank pages after the document (an extra sheet on continuous paper). */
+  html, body { background: #fff !important; height: auto; }
+  body:has(.print-area) *:not(:has(.print-area)):not(.print-area):not(.print-area *) { display: none !important; }
+  body:has(.print-area) :has(.print-area) {
+    display: block !important; position: static !important; margin: 0 !important; padding: 0 !important; border: 0 !important;
+    width: auto !important; max-width: none !important; min-height: 0 !important; height: auto !important; overflow: visible !important;
+    background: none !important; box-shadow: none !important; transform: none !important;
+  }
+  body:has(.print-area) .print-area { position: static; }
+  /* small Thai/Chinese sub-labels are too faint on impact printers */
+  .bill-doc .bd-l small, .bd-kind span, .rcpt-facts span, .rcpt-title span, .rcpt-date div, .rcpt-date span, .rcpt-terms li span { color: #222; }
 }
 
 @media (prefers-reduced-motion: reduce) {
