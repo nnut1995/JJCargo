@@ -503,7 +503,9 @@ export function PrintModal({ open, onClose, title, children, page }: { open: boo
   return (
     <Modal open={open} onClose={onClose} title={title} wide
       footer={<><button onClick={onClose}>{t('Close', 'ปิด', '关闭')}</button><button className="primary" onClick={() => window.print()}><Printer size={16} aria-hidden /> {t('Print', 'ปริ้น', '打印')}</button></>}>
-      {open && page && <style>{`@page { size: ${page}; margin: 8mm; }`}</style>}
+      {/* margin 0 leaves the browser no room for its own header/footer (date, title, URL, page no.);
+          the 8 mm margin goes inside the document instead, repeated on every page */}
+      {open && page && <style>{`@page { size: ${page}; margin: 0; } @media print { .print-area { padding: 8mm; box-decoration-break: clone; -webkit-box-decoration-break: clone; } }`}</style>}
       <div className="print-area">{children}</div>
     </Modal>
   );
