@@ -446,7 +446,7 @@ details.more[open] > summary { margin-bottom: 14px; }
   .print-area .bd-lines th, .print-area .bd-lines td { padding: 1px 6px; line-height: 1.25; }
   .print-area .bd-lines tr { break-inside: avoid; }
   .print-area .bd-bottom { margin-top: 4px; gap: 16px; }
-  .print-area .bd-bank { grid-template-columns: 1fr 1fr; gap: 0 16px; padding-left: 16px; }
+  .print-area .bd-bank { flex: 1; grid-template-columns: 1fr 1fr; gap: 0 24px; padding-left: 16px; }
   .print-area .bd-bank li > span { min-width: 96px; }
   .print-area .bd-totals { min-width: 210px; }
   .print-area .bd-totals .bd-due { padding-top: 2px; }
