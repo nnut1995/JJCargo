@@ -495,9 +495,9 @@ export function Barcode({ value, height = 50 }: { value: string; height?: number
   }, [value, height]);
   return <svg ref={ref} />;
 }
-/** Continuous-form paper (9.5 x 11 in) used for supplier bills and goods receipts. */
-export const PAPER_9_5x11 = '9.5in 11in';
-/** `page` = CSS @page size for this print (e.g. PAPER_9_5x11); left out = the printer's default paper. */
+/** Half a sheet of the 9.5 x 11 in continuous form (they tear it in two): supplier bills and goods receipts. */
+export const PAPER_BILL = '9.5in 5.5in';
+/** `page` = CSS @page size for this print (e.g. PAPER_BILL); left out = the printer's default paper. */
 export function PrintModal({ open, onClose, title, children, page }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; page?: string }) {
   const t = useT();
   return (

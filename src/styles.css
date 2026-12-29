@@ -429,22 +429,46 @@ details.more[open] > summary { margin-bottom: 14px; }
     background: none !important; box-shadow: none !important; transform: none !important;
   }
   body:has(.print-area) .print-area { position: static; }
-  /* supplier bill on 9.5 x 11 in: tighter spacing so ~25 lines fit on one sheet;
-     a longer bill repeats the table header and keeps the bank/sign block together */
-  .print-area .bill-doc { padding: 0; font-size: 12px; line-height: 1.3; }
-  .print-area .bd-title { margin-bottom: 6px; }
-  .print-area .bd-company { font-size: 22px; }
-  .print-area .bd-kind { font-size: 17px; }
-  .print-area .bd-cust { font-size: 19px; }
-  .print-area .bd-head { margin-bottom: 6px; }
-  .print-area .bill-doc dl { gap: 2px; }
-  .print-area .bd-lines th, .print-area .bd-lines td { padding: 2px 8px; }
+  /* Supplier bill and goods receipt print on half a 9.5 x 11 in sheet (9.5 x 5.5 in, PAPER_BILL):
+     compact print-only layout, Thai sub-labels inline. A longer bill repeats the table header
+     on the next half and keeps the bank/sign block together. */
+  .print-area .bill-doc { padding: 0; font-size: 11px; line-height: 1.25; max-width: none; }
+  .print-area .bill-doc .bd-l { display: inline; }
+  .print-area .bill-doc .bd-l small { font-size: 9px; margin-left: 3px; }
+  .print-area .bd-title { display: flex; justify-content: center; align-items: baseline; gap: 12px; margin-bottom: 2px; }
+  .print-area .bd-company { font-size: 17px; }
+  .print-area .bd-kind { font-size: 14px; margin: 0; }
+  .print-area .bd-head { margin-bottom: 3px; }
+  .print-area .bill-doc dl { gap: 0; }
+  .print-area .bill-doc dl > div { gap: 8px; }
+  .print-area .bill-doc dt { min-width: 0; }
+  .print-area .bd-cust { font-size: 15px; }
+  .print-area .bd-lines th, .print-area .bd-lines td { padding: 1px 6px; line-height: 1.25; }
   .print-area .bd-lines tr { break-inside: avoid; }
-  .print-area .bd-bottom { margin-top: 8px; }
-  .print-area .bd-bank { gap: 2px; }
-  .print-area .bd-note { margin-top: 8px; }
-  .print-area .bd-foot { margin-top: 22px; }
+  .print-area .bd-bottom { margin-top: 4px; gap: 16px; }
+  .print-area .bd-bank { grid-template-columns: 1fr 1fr; gap: 0 16px; padding-left: 16px; }
+  .print-area .bd-bank li > span { min-width: 96px; }
+  .print-area .bd-totals { min-width: 210px; }
+  .print-area .bd-totals .bd-due { padding-top: 2px; }
+  .print-area .bd-totals .bd-due dd { font-size: 14px; }
+  .print-area .bd-note { margin-top: 4px; font-size: 10px; }
+  .print-area .bd-note span { display: inline; margin-left: 6px; }
+  .print-area .bd-foot { margin-top: 12px; }
+  .print-area .bd-sign i { height: 16px; }
   .print-area .bd-bottom, .print-area .bd-note, .print-area .bd-foot { break-inside: avoid; }
+  .print-area .rcpt { padding: 0; max-width: none; font-size: 11px; line-height: 1.3; }
+  .print-area .rcpt-head { padding-bottom: 5px; border-bottom-width: 2px; }
+  .print-area .rcpt-brand { font-size: 17px; }
+  .print-area .rcpt-title { font-size: 13px; }
+  .print-area .rcpt-facts { margin: 6px 0; }
+  .print-area .rcpt-facts > div { padding: 4px 10px; }
+  .print-area .rcpt-facts b { font-size: 17px; }
+  .print-area .rcpt-note { margin: 0 0 5px; padding: 3px 8px; }
+  .print-area .rcpt-terms { padding-top: 4px; font-size: 10px; line-height: 1.25; }
+  .print-area .rcpt-terms li { margin-bottom: 1px; }
+  .print-area .rcpt-contacts { margin-top: 4px; padding: 2px 8px; }
+  .print-area .rcpt-sign { margin-top: 14px; }
+  .print-area .rcpt-sign i { height: 16px; }
   /* small Thai/Chinese sub-labels are too faint on impact printers */
   .print-area :is(.bill-doc .bd-l small, .bd-kind span, .rcpt-facts span, .rcpt-title span, .rcpt-date div, .rcpt-date span, .rcpt-terms li span) { color: #222; }
 }
