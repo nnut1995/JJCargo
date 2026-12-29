@@ -495,8 +495,10 @@ export function Barcode({ value, height = 50 }: { value: string; height?: number
   }, [value, height]);
   return <svg ref={ref} />;
 }
-/** Half a sheet of the 9.5 x 11 in continuous form (they tear it in two): supplier bills and goods receipts. */
-export const PAPER_BILL = '9.5in 5.5in';
+/** Supplier bills and goods receipts: laid out to fit half a 9.5 x 11 in continuous form (9.5 x 5.5 in,
+ *  they tear it in two). The page size is left to the printer's paper ('auto'): a wider-than-tall CSS size
+ *  made Chrome print landscape, i.e. sideways across the fanfold. Pick a 9.5 x 5.5 in form in the driver. */
+export const PAPER_BILL = 'auto';
 /** `page` = CSS @page size for this print (e.g. PAPER_BILL); left out = the printer's default paper. */
 export function PrintModal({ open, onClose, title, children, page }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; page?: string }) {
   const t = useT();

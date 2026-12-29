@@ -429,7 +429,7 @@ details.more[open] > summary { margin-bottom: 14px; }
     background: none !important; box-shadow: none !important; transform: none !important;
   }
   body:has(.print-area) .print-area { position: static; }
-  /* Supplier bill and goods receipt print on half a 9.5 x 11 in sheet (9.5 x 5.5 in, PAPER_BILL):
+  /* Supplier bill and goods receipt fit half a 9.5 x 11 in sheet (9.5 x 5.5 in, see PAPER_BILL):
      compact print-only layout, Thai sub-labels inline. A longer bill repeats the table header
      on the next half and keeps the bank/sign block together. */
   .print-area .bill-doc { padding: 0; font-size: 11px; line-height: 1.25; max-width: none; }
