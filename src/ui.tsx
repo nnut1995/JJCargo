@@ -495,11 +495,19 @@ export function Barcode({ value, height = 50 }: { value: string; height?: number
   }, [value, height]);
   return <svg ref={ref} />;
 }
-export function PrintModal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode }) {
+/** Supplier bills and goods receipts: laid out to fit half a 9.5 x 11 in continuous form (9.5 x 5.5 in,
+ *  they tear it in two). The page size is left to the printer's paper ('auto'): a wider-than-tall CSS size
+ *  made Chrome print landscape, i.e. sideways across the fanfold. Pick a 9.5 x 5.5 in form in the driver. */
+export const PAPER_BILL = 'auto';
+/** `page` = CSS @page size for this print (e.g. PAPER_BILL); left out = the printer's default paper. */
+export function PrintModal({ open, onClose, title, children, page }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; page?: string }) {
   const t = useT();
   return (
     <Modal open={open} onClose={onClose} title={title} wide
       footer={<><button onClick={onClose}>{t('Close', 'ปิด', '关闭')}</button><button className="primary" onClick={() => window.print()}><Printer size={16} aria-hidden /> {t('Print', 'ปริ้น', '打印')}</button></>}>
+      {/* margin 0 leaves the browser no room for its own header/footer (date, title, URL, page no.);
+          the 8 mm margin goes inside the document instead, repeated on every page */}
+      {open && page && <style>{`@page { size: ${page}; margin: 0; } @media print { .print-area { padding: 8mm; box-decoration-break: clone; -webkit-box-decoration-break: clone; } }`}</style>}
       <div className="print-area">{children}</div>
     </Modal>
   );
